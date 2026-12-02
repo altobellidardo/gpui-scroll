@@ -22,6 +22,10 @@ gpui = { version = "0.2.2", optional = true }
 name = "scroll_area"
 required-features = ["gpui"]
 
+[[example]]
+name = "virtual_list"
+required-features = ["gpui"]
+
 [package.metadata.docs.rs]
 no-default-features = true
 

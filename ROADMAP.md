@@ -38,18 +38,18 @@ Goal: Provide a drop-in GPUI container that replaces raw `overflow_y_scroll()` w
 
 ---
 
-## `v0.3` — GPUI `VirtualList` & Chat/Feed Ergonomics
+## `v0.3` — GPUI `VirtualList` & Chat/Feed Ergonomics *(In Progress)*
 
 Goal: Make rendering 100,000+ variable-height items at 120fps effortless, with zero jumpiness when items measure or prepend.
 
-- [ ] `VirtualList` GPUI widget backed by `VirtualMetrics`
-- [ ] Automatic post-layout height measurement feedback into `VirtualMetrics`
-- [ ] Scroll anchoring (adjust scroll offset automatically when items above the viewport resize or prepend)
-- [ ] First-class `StickToBottom` integration for chat UIs and streaming log viewers
-- [ ] Programmatic `scroll_to_index(idx, ScrollAlign::Start | Center | End | Nearest)`
+- [x] `VirtualList` GPUI widget backed by `VirtualMetrics`
+- [x] Automatic post-layout height measurement feedback into `VirtualMetrics`
+- [x] Scroll anchoring (adjust scroll offset automatically when items above the viewport resize or prepend)
+- [x] First-class `StickToBottom` integration for chat UIs and streaming log viewers
+- [x] Programmatic `scroll_to_index(idx, ScrollAlign::Start | Center | End | Nearest)`
 - [ ] Infinite scroll callbacks (`on_reach_end` / `on_reach_start` with configurable pixel threshold)
-- [ ] Scrollbar track markers (highlight search hits, log errors, or unread jumps at `0.0..=1.0` positions)
-- [ ] Interactive showcase app (`examples/chat_and_feed.rs`) with 100k variable-height items + GIF/video for README
+- [x] Scrollbar track markers (highlight search hits, log errors, or unread jumps at `0.0..=1.0` positions)
+- [x] Interactive showcase app (`examples/virtual_list.rs`) with 100k variable-height items + scrollbar markers
 
 ---
 

@@ -2,6 +2,20 @@
 
 use std::ops::Range;
 
+/// Alignment strategy when programmatically scrolling to an item index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScrollAlign {
+    /// Align the item's top edge with the top of the viewport.
+    #[default]
+    Start,
+    /// Center the item vertically inside the viewport.
+    Center,
+    /// Align the item's bottom edge with the bottom of the viewport.
+    End,
+    /// Scroll the minimal distance needed to bring the item fully into view.
+    Nearest,
+}
+
 /// Tracks estimated and measured item heights for a virtualized list.
 ///
 /// Supports `O(log n)` height updates, `O(log n)` offset queries, and `O(log n)`
@@ -143,6 +157,59 @@ impl VirtualMetrics {
         start..end
     }
 
+    /// Updates the measured height of `index` and returns the scroll offset delta
+    /// needed to preserve visual scroll anchoring if `index` lies above `scroll_offset`.
+    pub fn set_measured_height_anchored(
+        &mut self,
+        index: usize,
+        height: f32,
+        scroll_offset: f32,
+    ) -> f32 {
+        let item_top = self.item_offset(index);
+        let delta = self.set_measured_height(index, height);
+        if delta != 0.0 && scroll_offset.is_finite() && item_top < scroll_offset {
+            delta
+        } else {
+            0.0
+        }
+    }
+
+    /// Computes the target scroll offset to bring `index` into view according to `align`.
+    #[must_use]
+    pub fn offset_for_index(
+        &self,
+        index: usize,
+        current_offset: f32,
+        viewport_height: f32,
+        align: ScrollAlign,
+    ) -> f32 {
+        if self.heights.is_empty() {
+            return 0.0;
+        }
+        let idx = index.min(self.heights.len() - 1);
+        let top = self.item_offset(idx);
+        let height = self.heights[idx];
+        let max_offset = (self.total_height() - viewport_height.max(0.0)).max(0.0);
+
+        let raw = match align {
+            ScrollAlign::Start => top,
+            ScrollAlign::Center => top - (viewport_height - height) * 0.5,
+            ScrollAlign::End => top + height - viewport_height,
+            ScrollAlign::Nearest => {
+                let bottom = top + height;
+                if top < current_offset {
+                    top
+                } else if bottom > current_offset + viewport_height {
+                    bottom - viewport_height
+                } else {
+                    current_offset
+                }
+            }
+        };
+
+        raw.clamp(0.0, max_offset)
+    }
+
     fn rebuild_fenwick(&mut self) {
         self.fenwick.fill(0.0);
         let n = self.heights.len();
@@ -217,5 +284,29 @@ mod tests {
         assert!((metrics.set_measured_height(1, f32::INFINITY)).abs() < f32::EPSILON);
         assert!((metrics.total_height() - 400.0).abs() < f32::EPSILON);
         assert_eq!(metrics.index_at_offset(f32::NAN), 0);
+    }
+
+    #[test]
+    fn scroll_align_and_anchoring_compute_exact_offsets() {
+        let mut metrics = VirtualMetrics::new(100, 50.0);
+        // Item 20 is at top=1000, height=50; viewport=300
+        assert!(
+            (metrics.offset_for_index(20, 0.0, 300.0, ScrollAlign::Start) - 1000.0).abs() < 1e-3
+        );
+        assert!(
+            (metrics.offset_for_index(20, 0.0, 300.0, ScrollAlign::Center) - 875.0).abs() < 1e-3
+        );
+        assert!((metrics.offset_for_index(20, 0.0, 300.0, ScrollAlign::End) - 750.0).abs() < 1e-3);
+        // Already visible in [900, 1200] -> Nearest keeps current offset
+        assert!(
+            (metrics.offset_for_index(20, 900.0, 300.0, ScrollAlign::Nearest) - 900.0).abs() < 1e-3
+        );
+
+        // Item 5 (top=250) is above scroll_offset=500 -> anchoring returns +30.0
+        let anchor = metrics.set_measured_height_anchored(5, 80.0, 500.0);
+        assert!((anchor - 30.0).abs() < 1e-3);
+        // Item 20 (top=1030) is below scroll_offset=500 -> anchoring returns 0.0
+        let below = metrics.set_measured_height_anchored(20, 120.0, 500.0);
+        assert!(below.abs() < 1e-3);
     }
 }

@@ -46,9 +46,15 @@ pub mod virtual_list;
 pub mod gpui_ext;
 
 #[cfg(feature = "gpui")]
+pub mod gpui_virtual;
+
+#[cfg(feature = "gpui")]
 pub use gpui_ext::{ScrollArea, ScrollAreaHandle, ScrollbarTheme, scroll_area};
+
+#[cfg(feature = "gpui")]
+pub use gpui_virtual::{ScrollbarMarker, VirtualList, VirtualListHandle, virtual_list};
 
 pub use physics::{ScrollPhysics, SmoothScrollConfig, WheelDelta};
 pub use scrollbar::{ScrollbarGeometry, ScrollbarStyle, ScrollbarVisibility};
 pub use state::{ScrollChaining, ScrollState, StickToBottom};
-pub use virtual_list::VirtualMetrics;
+pub use virtual_list::{ScrollAlign, VirtualMetrics};
