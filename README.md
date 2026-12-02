@@ -4,10 +4,11 @@
 
 **Batteries-included smooth scrolling, overlay scrollbars, and variable-height virtualization for [GPUI](https://www.gpui.rs/).**
 
+[![Crates.io](https://img.shields.io/crates/v/gpui-scroll.svg)](https://crates.io/crates/gpui-scroll)
+[![Docs.rs](https://docs.rs/gpui-scroll/badge.svg)](https://docs.rs/gpui-scroll)
 [![CI](https://github.com/altobellidardo/gpui-scroll/actions/workflows/ci.yml/badge.svg)](https://github.com/altobellidardo/gpui-scroll/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![MSRV](https://img.shields.io/badge/MSRV-1.85-orange.svg)](https://www.rust-lang.org)
-[![GPUI](https://img.shields.io/badge/GPUI-0.2.2-6366f1.svg)](https://www.gpui.rs/)
 [![Unsafe](https://img.shields.io/badge/unsafe-forbidden-brightgreen.svg)](src/lib.rs)
 
 [Features](#features) • [Why gpui-scroll?](#why-gpui-scroll) • [Quick Start](#quick-start) • [Architecture](#architecture) • [Roadmap](ROADMAP.md) • [Contributing](CONTRIBUTING.md)
