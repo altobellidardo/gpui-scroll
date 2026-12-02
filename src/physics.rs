@@ -14,8 +14,10 @@ pub enum WheelDelta {
 pub struct SmoothScrollConfig {
     /// Pixel height of a single discrete scroll line.
     pub line_height: f32,
-    /// Exponential smoothing half-life in seconds. Smaller values feel snappier.
+    /// Exponential smoothing half-life in seconds for wheel gestures. Smaller values feel snappier.
     pub smoothing_half_life_secs: f32,
+    /// Duration in seconds for programmatic `scroll_to` animations (`ease_out_cubic`).
+    pub programmatic_duration_secs: f32,
     /// Minimum remaining distance (in pixels) before snapping to target and stopping.
     pub stop_epsilon: f32,
     /// Multiplier applied to high-resolution pixel wheel events.
@@ -27,18 +29,28 @@ impl Default for SmoothScrollConfig {
         Self {
             line_height: 48.0,
             smoothing_half_life_secs: 0.065,
+            programmatic_duration_secs: 0.35,
             stop_epsilon: 0.2,
             pixel_multiplier: 1.0,
         }
     }
 }
 
-/// 1D smooth-scroll integrator with clamping and frame-rate independent decay.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ProgrammaticTween {
+    start: f32,
+    elapsed: f32,
+    duration: f32,
+}
+
+/// 1D smooth-scroll integrator with clamping, frame-rate independent wheel decay,
+/// and `ease_out_cubic` programmatic `scroll_to` tweening.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollPhysics {
     current: f32,
     target: f32,
     max_offset: f32,
+    tween: Option<ProgrammaticTween>,
     config: SmoothScrollConfig,
 }
 
@@ -50,6 +62,7 @@ impl ScrollPhysics {
             current: 0.0,
             target: 0.0,
             max_offset: 0.0,
+            tween: None,
             config,
         }
     }
@@ -96,10 +109,32 @@ impl ScrollPhysics {
         let clamped = offset.clamp(0.0, self.max_offset);
         self.current = clamped;
         self.target = clamped;
+        self.tween = None;
     }
 
-    /// Smoothly animates toward `offset`.
+    /// Smoothly animates toward `offset` using an `ease_out_cubic` tween.
     pub fn scroll_to(&mut self, offset: f32) {
+        if !offset.is_finite() {
+            return;
+        }
+        let clamped = offset.clamp(0.0, self.max_offset);
+        self.target = clamped;
+        if (clamped - self.current).abs() <= self.config.stop_epsilon
+            || self.config.programmatic_duration_secs <= 0.0
+        {
+            self.current = clamped;
+            self.tween = None;
+        } else {
+            self.tween = Some(ProgrammaticTween {
+                start: self.current,
+                elapsed: 0.0,
+                duration: self.config.programmatic_duration_secs,
+            });
+        }
+    }
+
+    /// Updates `target` without restarting an active programmatic tween's timer.
+    pub fn retarget(&mut self, offset: f32) {
         if !offset.is_finite() {
             return;
         }
@@ -114,6 +149,9 @@ impl ScrollPhysics {
         }
         if item_top < self.current {
             self.current = (self.current + delta).clamp(0.0, self.max_offset);
+            if let Some(tween) = &mut self.tween {
+                tween.start = (tween.start + delta).clamp(0.0, self.max_offset);
+            }
         }
         if item_top < self.target {
             self.target = (self.target + delta).clamp(0.0, self.max_offset);
@@ -131,7 +169,12 @@ impl ScrollPhysics {
     }
 
     /// Applies a wheel delta and returns any unconsumed overflow delta (useful for nested scroll chaining).
+    ///
+    /// Immediately interrupts any in-flight programmatic `scroll_to` tween so wheel input stays 100% responsive.
     pub fn apply_wheel(&mut self, delta: WheelDelta) -> f32 {
+        if self.tween.take().is_some() {
+            self.target = self.current;
+        }
         let px = self.delta_to_pixels(delta);
         let unclamped = self.target + px;
         let clamped = unclamped.clamp(0.0, self.max_offset);
@@ -146,13 +189,28 @@ impl ScrollPhysics {
         if !dt_secs.is_finite() {
             return self.is_animating();
         }
+        let dt = dt_secs.max(0.0);
+
+        if let Some(mut tween) = self.tween {
+            tween.elapsed += dt;
+            let t = (tween.elapsed / tween.duration).clamp(0.0, 1.0);
+            let eased = 1.0 - (1.0 - t).powi(3); // ease_out_cubic
+            self.current = tween.start + (self.target - tween.start) * eased;
+            if t >= 1.0 {
+                self.current = self.target;
+                self.tween = None;
+                return false;
+            }
+            self.tween = Some(tween);
+            return true;
+        }
+
         let diff = self.target - self.current;
         if diff.abs() <= self.config.stop_epsilon {
             self.current = self.target;
             return false;
         }
 
-        let dt = dt_secs.max(0.0);
         if self.config.smoothing_half_life_secs <= 0.0 {
             self.current = self.target;
             return false;
@@ -172,7 +230,7 @@ impl ScrollPhysics {
     /// Returns `true` if `current` has not yet settled on `target`.
     #[must_use]
     pub fn is_animating(&self) -> bool {
-        (self.target - self.current).abs() > self.config.stop_epsilon
+        self.tween.is_some() || (self.target - self.current).abs() > self.config.stop_epsilon
     }
 }
 
@@ -254,5 +312,27 @@ mod tests {
         physics.apply_anchor(4000.0, 50.0);
         assert!((physics.current() - 5050.0).abs() < f32::EPSILON);
         assert!(physics.target().abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn programmatic_scroll_to_finishes_in_fixed_duration_and_is_interruptible() {
+        let mut physics = ScrollPhysics::new(SmoothScrollConfig::default());
+        physics.set_max_offset(1_000_000.0);
+        physics.scroll_to(500_000.0);
+        assert!(physics.is_animating());
+
+        // Mid-flight at 50% duration -> smooth ease_out_cubic progress (> 50%)
+        assert!(physics.step(0.175));
+        assert!(physics.current() > 250_000.0 && physics.current() < 500_000.0);
+
+        // Wheel input immediately interrupts the tween
+        let pos_before = physics.current();
+        physics.apply_wheel(WheelDelta::Pixels(-50.0));
+        assert!((physics.target() - (pos_before - 50.0)).abs() < 1e-2);
+
+        // Fresh scroll_to finishes cleanly at duration
+        physics.scroll_to(0.0);
+        assert!(!physics.step(0.40));
+        assert!(physics.current().abs() < f32::EPSILON);
     }
 }

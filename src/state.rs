@@ -140,7 +140,11 @@ impl ScrollState {
         self.physics.set_max_offset(max_offset);
 
         if self.stick_to_bottom.is_pinned() && (max_offset - prev_max).abs() > 0.5 {
-            self.physics.jump_to(max_offset);
+            if self.physics.is_animating() {
+                self.physics.retarget(max_offset);
+            } else {
+                self.physics.jump_to(max_offset);
+            }
         }
     }
 
