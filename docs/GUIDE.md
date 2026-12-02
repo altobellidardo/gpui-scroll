@@ -113,6 +113,38 @@ self.list.set_item_count(self.list.len() + 1);
 window.refresh();
 ```
 
+### Infinite Scroll (`on_reach_end` / `on_reach_start`)
+
+```rust
+virtual_list("feed", &self.list, |ix, _, _| render_row(ix))
+    .on_reach_end(200.0, move |window, _cx| {
+        // Load next page; re-arms automatically once more items are appended
+        window.refresh();
+    })
+```
+
+---
+
+## 3b. Recipe: Scroll-Driven Animations (`ScrollTimeline` & `ViewTimeline`)
+
+Drive shrinking headers, reading progress bars, parallax, and entry/exit reveals directly from scroll position:
+
+```rust
+use gpui_scroll::{Easing, ScrollRange, ViewRange};
+
+// ScrollTimeline (shrinking header over first 140px)
+let tl = self.list.timeline().with_reduced_motion(reduced);
+let header_h = tl.map(&ScrollRange::Pixels(0.0..140.0), 168.0..58.0, Easing::EaseOutCubic);
+let read_pct = tl.progress(&ScrollRange::Percent(0.0..1.0));
+
+// ViewTimeline (fade-in on Entry, resting 1.0 on Contain, fade-out on Exit)
+let vtl = self.list.view_timeline(ix).with_reduced_motion(reduced);
+let opacity = vtl.entry_exit_opacity(Easing::EaseOutCubic);
+let slide_x = vtl.map(ViewRange::Entry, 24.0..0.0, Easing::EaseOutCubic);
+```
+
+Run `cargo run --example scroll_driven --release` to see all patterns live.
+
 ---
 
 ## 4. Recipe: Nested Scroll Containers

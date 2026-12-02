@@ -659,7 +659,12 @@ fn handle_drag_end(handle: &ScrollAreaHandle, window: &mut Window) {
     }
 }
 
-fn build_edge_shadow(top: bool, height: f32, mut color: Hsla, factor: f32) -> impl IntoElement {
+pub(crate) fn build_edge_shadow(
+    top: bool,
+    height: f32,
+    mut color: Hsla,
+    factor: f32,
+) -> impl IntoElement {
     color.a *= factor;
     let transparent = hsla(color.h, color.s, color.l, 0.0);
     let gradient = if top {

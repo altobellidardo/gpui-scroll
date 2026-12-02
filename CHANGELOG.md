@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-02
+
+### Added
+- `timeline`: Zero-dependency Scroll-Driven Animations (`ScrollTimeline`, `ViewTimeline`, `ScrollRange`, `ViewRange`, `Easing`, `lerp`) with `prefers-reduced-motion` support and `.timeline()` / `.view_timeline(ix)` handle helpers.
+- `gpui_virtual`: Infinite scroll callbacks (`on_reach_start`, `on_reach_end`) backed by `EdgeThresholdTracker`.
+- `examples/scroll_driven.rs` + shared Obsidian design system (`examples/common/mod.rs`) across all GPUI showcase examples.
+
+### Fixed
+- Eliminated subpixel DPI measurement jitter and text shimmer in `VirtualList` by rounding measured heights (`> 1.0px` deadband) and rendered row Y offsets.
+- Made `ScrollbarTheme::windows()` and `ScrollbarTheme::minimal()` visually distinct from `ScrollbarTheme::macos()`.
+- Deduplicated internal `build_edge_shadow` helper across `gpui_ext` and `gpui_virtual`.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added

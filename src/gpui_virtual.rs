@@ -10,10 +10,10 @@ use std::time::Instant;
 use gpui::{
     AnyElement, App, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Pixels, RenderOnce, StatefulInteractiveElement, StyleRefinement, Styled, Window,
-    canvas, div, hsla, linear_color_stop, linear_gradient, px,
+    canvas, div, hsla, px,
 };
 
-use crate::gpui_ext::{ScrollbarTheme, from_gpui_scroll_delta_y};
+use crate::gpui_ext::{ScrollbarTheme, build_edge_shadow, from_gpui_scroll_delta_y};
 use crate::physics::SmoothScrollConfig;
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle};
 use crate::state::{EdgeThresholdTracker, ScrollChaining, ScrollState, StickToBottom};
@@ -751,32 +751,6 @@ fn handle_vdrag_end(handle: &VirtualListHandle, window: &mut Window) {
         inner.last_tick = Some(Instant::now());
         window.refresh();
     }
-}
-
-fn build_edge_shadow(top: bool, height: f32, mut color: Hsla, factor: f32) -> impl IntoElement {
-    color.a *= factor;
-    let transparent = hsla(color.h, color.s, color.l, 0.0);
-    let gradient = if top {
-        linear_gradient(
-            180.0,
-            linear_color_stop(color, 0.0),
-            linear_color_stop(transparent, 1.0),
-        )
-    } else {
-        linear_gradient(
-            0.0,
-            linear_color_stop(color, 0.0),
-            linear_color_stop(transparent, 1.0),
-        )
-    };
-
-    let base = div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .h(px(height))
-        .bg(gradient);
-    if top { base.top_0() } else { base.bottom_0() }
 }
 
 fn build_virtual_scrollbar(

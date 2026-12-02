@@ -4,7 +4,7 @@ description: "Trigger: gpui-scroll, ScrollArea, VirtualList, GPUI scrollbar, smo
 license: MIT OR Apache-2.0
 metadata:
   author: altobellidardo
-  version: "0.3.0"
+  version: "0.3.1"
 ---
 
 ## Activation Contract
@@ -27,6 +27,8 @@ Use when adding or fixing scrollable containers, overlay scrollbars, nested scro
 | Feeds, logs, chats (200 – 1M+ variable-height rows) | `virtual_list(id, &handle, render_item)` | `.overscan(4).markers(...)` + `VirtualListHandle::new(count, est_h)` |
 | Chat / streaming logs pinned to bottom | Either handle | `.with_stick_to_bottom(StickToBottom::enabled(24.0))` |
 | Scrollable box inside another scrollable view | Inner container | `.chaining(ScrollChaining::Contain)` |
+| Infinite pagination near top/bottom | `VirtualList` | `.on_reach_end(200.0, cb)` / `.on_reach_start(200.0, cb)` |
+| Shrinking headers, progress bars, reveal effects | `handle.timeline()` / `handle.view_timeline(ix)` | `ScrollRange::Pixels` / `ViewRange::Entry\|Contain\|Exit\|Cover` + `.with_reduced_motion(...)` |
 | Custom scrollbar look | `.scrollbar_theme(...)` | Start from `ScrollbarTheme::macos()` / `windows()` / `minimal()` / `always_visible()` |
 
 ## Execution Steps

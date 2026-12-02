@@ -81,6 +81,7 @@ Run the interactive desktop showcases:
 ```bash
 cargo run --example scroll_area --release
 cargo run --example virtual_list --release
+cargo run --example scroll_driven --release
 ```
 
 See [docs/GUIDE.md](docs/GUIDE.md) for full recipes, theming, and troubleshooting.
@@ -142,9 +143,11 @@ cargo run --example basic --no-default-features
 gpui-scroll
 ├── physics       → WheelDelta, SmoothScrollConfig, ScrollPhysics, rubber_band()
 ├── scrollbar     → ScrollbarStyle, ScrollbarGeometry, ScrollbarVisibility
-├── virtual_list  → VirtualMetrics (Fenwick tree: O(log n) update & binary lifting)
-├── state         → ScrollState, StickToBottom, ScrollChaining
-└── gpui_ext      → GPUI integration & widgets (behind `gpui` feature)
+├── virtual_list  → VirtualMetrics (Fenwick tree: O(log n) update & binary lifting), ScrollAlign
+├── state         → ScrollState, StickToBottom, ScrollChaining, EdgeThresholdTracker
+├── timeline      → ScrollTimeline, ViewTimeline, ScrollRange, ViewRange, Easing, lerp()
+├── gpui_ext      → ScrollArea, ScrollAreaHandle, ScrollbarTheme (behind `gpui` feature)
+└── gpui_virtual  → VirtualList, VirtualListHandle, ScrollbarMarker (behind `gpui` feature)
 ```
 
 ## Roadmap
