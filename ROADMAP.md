@@ -29,6 +29,9 @@ Goal: Provide a drop-in GPUI container that replaces raw `overflow_y_scroll()` w
 - [x] Draggable overlay scrollbar thumb with track click (jump) and hover expansion
 - [x] Customizable scrollbar themes & presets (`macOS`, `Windows`, `Minimal`, `AlwaysVisible`, or custom thumb/track colors, radius, and width)
 - [x] Smooth wheel animation loop hooked into GPUI frame scheduling (zero CPU when idle)
+- [ ] Smooth hover-thickness interpolation (~100ms transition instead of snapping)
+- [ ] Optional top/bottom scroll edge shadows (visual cue when more content exists)
+- [ ] Ergonomic position helpers on `ScrollAreaHandle` (`is_at_top()`, `is_at_bottom()`, `progress()`)
 - [ ] Respect OS `prefers-reduced-motion` (instant scroll fallback when enabled)
 - [x] Nested `ScrollArea` delta chaining (`ScrollChaining::Always` vs `ScrollChaining::Contain`)
 - [x] Visual GPUI example (`examples/scroll_area.rs`) showcasing smooth scroll, live theme switching, and nested containers
@@ -44,16 +47,20 @@ Goal: Make rendering 100,000+ variable-height items at 120fps effortless, with z
 - [ ] Scroll anchoring (adjust scroll offset automatically when items above the viewport resize or prepend)
 - [ ] First-class `StickToBottom` integration for chat UIs and streaming log viewers
 - [ ] Programmatic `scroll_to_index(idx, ScrollAlign::Start | Center | End | Nearest)`
+- [ ] Infinite scroll callbacks (`on_reach_end` / `on_reach_start` with configurable pixel threshold)
+- [ ] Scrollbar track markers (highlight search hits, log errors, or unread jumps at `0.0..=1.0` positions)
 - [ ] Interactive showcase app (`examples/chat_and_feed.rs`) with 100k variable-height items + GIF/video for README
 
 ---
 
-## `v0.4` — Sticky Headers, 2D Scrolling & Keyboard Navigation
+## `v0.4` — Sticky Headers, 2D Scrolling, Snap & Custom Renderers
 
-Goal: Cover advanced desktop UI patterns found in tables, editors, file trees, and dashboards.
+Goal: Cover advanced desktop UI patterns found in tables, editors, file trees, galleries, and dashboards.
 
 - [ ] Sticky section headers inside `VirtualList`
-- [ ] Horizontal (`overflow_x`) and 2D (`both`) scroll areas with dual overlay scrollbars
+- [ ] Horizontal (`overflow_x`) and 2D (`both`) scroll areas with dual overlay scrollbars + `Shift + Wheel` horizontal scrolling
+- [ ] Custom thumb renderer & floating drag badge/tooltip (e.g. show current date, line number, or letter while dragging)
+- [ ] CSS-like scroll snap points (`ScrollSnap::Start | Center | End`) for carousels and galleries
 - [ ] Keyboard scrolling bindings (`ArrowUp`/`ArrowDown`, `PageUp`/`PageDown`, `Home`/`End`, `Space`)
 - [ ] Scroll-into-view helper for focused elements inside a `ScrollArea`
 - [ ] Optional rubber-band overscroll rendering for macOS-like feel
