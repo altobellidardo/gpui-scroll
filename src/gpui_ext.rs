@@ -359,9 +359,15 @@ impl ScrollAreaHandle {
         let max_y = f32::from(max_offset_size.height).max(0.0);
         let content_h = viewport_h + max_y;
 
-        if viewport_h > 0.0 {
+        let prev_max = inner.state.scrollbar_geometry().max_offset;
+        let needs_layout_sync = if viewport_h > 0.0 {
             inner.state.update_bounds(viewport_h, content_h);
-        }
+            (inner.state.scrollbar_geometry().max_offset - prev_max).abs() > 0.5
+        } else {
+            // First frame before GPUI has laid out the scroll viewport:
+            // request one follow-up frame so bounds/shadows/scrollbars appear immediately.
+            true
+        };
 
         let now = Instant::now();
         let dt_secs = inner
@@ -391,7 +397,7 @@ impl ScrollAreaHandle {
             true
         };
 
-        if still_animating_scroll || still_animating_hover {
+        if still_animating_scroll || still_animating_hover || needs_layout_sync {
             inner.last_tick = Some(now);
             window.request_animation_frame();
         } else {
