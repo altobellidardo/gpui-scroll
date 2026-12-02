@@ -118,6 +118,11 @@ impl ScrollState {
         self
     }
 
+    /// Updates nested scroll chaining behavior in place without cloning.
+    pub fn set_chaining(&mut self, chaining: ScrollChaining) {
+        self.chaining = chaining;
+    }
+
     /// Enables or disables `StickToBottom` behavior.
     #[must_use]
     pub fn with_stick_to_bottom(mut self, stick: StickToBottom) -> Self {
@@ -151,14 +156,45 @@ impl ScrollState {
         }
     }
 
+    /// Smoothly animates directly to `offset` pixels without applying wheel multipliers.
+    pub fn scroll_to(&mut self, offset: f32) {
+        self.physics.scroll_to(offset);
+        self.visibility.on_scroll_activity();
+        self.stick_to_bottom
+            .update_from_scroll(self.physics.target(), self.physics.max_offset());
+    }
+
+    /// Immediately jumps to `offset` pixels without animation or wheel multipliers.
+    ///
+    /// Ideal for 1:1 pointer dragging on a scrollbar thumb.
+    pub fn jump_to(&mut self, offset: f32) {
+        self.physics.jump_to(offset);
+        self.visibility.on_scroll_activity();
+        self.stick_to_bottom
+            .update_from_scroll(self.physics.current(), self.physics.max_offset());
+    }
+
+    /// Snaps any in-flight scroll animation directly to its target without advancing
+    /// the scrollbar auto-hide fade timer.
+    pub fn settle_scroll(&mut self) {
+        let target = self.physics.target();
+        self.physics.jump_to(target);
+    }
+
+    /// Advances only the scrollbar auto-hide fade timer by `dt_secs`.
+    ///
+    /// Returns `true` if another animation frame is required.
+    pub fn tick_visibility(&mut self, dt_secs: f32) -> bool {
+        self.visibility
+            .tick(dt_secs * 1000.0, &self.scrollbar_style)
+    }
+
     /// Advances scroll physics and scrollbar auto-hide fade.
     ///
     /// Returns `true` if another animation frame is required.
     pub fn tick(&mut self, dt_secs: f32) -> bool {
         let animating_scroll = self.physics.step(dt_secs);
-        let animating_fade = self
-            .visibility
-            .tick(dt_secs * 1000.0, &self.scrollbar_style);
+        let animating_fade = self.tick_visibility(dt_secs);
         animating_scroll || animating_fade
     }
 
@@ -222,5 +258,24 @@ mod tests {
         state.update_bounds(400.0, 500.0);
         let leftover = state.on_wheel(WheelDelta::Pixels(500.0));
         assert!((leftover).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn jump_to_ignores_wheel_multiplier_and_settle_preserves_visibility() {
+        let cfg = SmoothScrollConfig {
+            pixel_multiplier: 2.5,
+            ..SmoothScrollConfig::default()
+        };
+        let mut state = ScrollState::new().with_physics(cfg);
+        state.update_bounds(400.0, 2000.0);
+
+        state.jump_to(500.0);
+        assert!((state.offset() - 500.0).abs() < f32::EPSILON);
+        assert!((state.scrollbar_opacity() - 1.0).abs() < f32::EPSILON);
+
+        state.scroll_to(800.0);
+        state.settle_scroll();
+        assert!((state.offset() - 800.0).abs() < f32::EPSILON);
+        assert!((state.scrollbar_opacity() - 1.0).abs() < f32::EPSILON);
     }
 }

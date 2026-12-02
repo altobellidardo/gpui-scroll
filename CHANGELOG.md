@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-02
+
+### Added
+- Direct `ScrollState::scroll_to`, `ScrollState::jump_to`, `ScrollState::settle_scroll`, `ScrollState::tick_visibility`, and `ScrollState::set_chaining` methods.
+- Runnable rustdoc doctest example in `src/lib.rs`.
+
+### Fixed
+- Thumb dragging, track click, and `ScrollAreaHandle::scroll_to`/`jump_to` now bypass `pixel_multiplier` and target offsets directly for true 1:1 interruptible manipulation.
+- `ScrollArea::smooth(false)` now settles scroll physics without advancing the scrollbar auto-hide fade timer.
+- Eliminated per-frame `ScrollState` clone when `.chaining(...)` is configured on `ScrollArea`.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added

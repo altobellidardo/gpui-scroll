@@ -327,23 +327,14 @@ impl ScrollAreaHandle {
     /// Smoothly animates to `offset_y` pixels from the top.
     pub fn scroll_to(&self, offset_y: f32) {
         let mut inner = self.inner.borrow_mut();
-        let delta = offset_y - inner.state.offset();
-        inner.state.on_wheel(WheelDelta::Pixels(delta));
+        inner.state.scroll_to(offset_y);
         inner.last_tick = Some(Instant::now());
     }
 
     /// Immediately jumps to `offset_y` pixels from the top without animation.
     pub fn jump_to(&self, offset_y: f32) {
         let mut inner = self.inner.borrow_mut();
-        let max_offset = inner.state.scrollbar_geometry().max_offset;
-        let clamped = if offset_y.is_finite() {
-            offset_y.clamp(0.0, max_offset)
-        } else {
-            0.0
-        };
-        let delta = clamped - inner.state.offset();
-        inner.state.on_wheel(WheelDelta::Pixels(delta));
-        inner.state.tick(10.0);
+        inner.state.jump_to(offset_y);
         let current_x = inner.gpui_handle.offset().x;
         let y = inner.state.offset();
         inner.gpui_handle.set_offset(point(current_x, px(-y)));
@@ -360,11 +351,7 @@ impl ScrollAreaHandle {
         self.scroll_to(max);
     }
 
-    fn sync_and_tick(
-        &self,
-        smooth: bool,
-        window: &mut Window,
-    ) -> (ScrollbarGeometry, f32, f32, bool, bool) {
+    fn sync_and_tick(&self, smooth: bool, window: &mut Window) -> TickSnapshot {
         let mut inner = self.inner.borrow_mut();
         let bounds = inner.gpui_handle.bounds();
         let max_offset_size = inner.gpui_handle.max_offset();
@@ -384,9 +371,8 @@ impl ScrollAreaHandle {
         let still_animating_scroll = if smooth {
             inner.state.tick(dt_secs)
         } else {
-            // Settle scroll immediately while still advancing scrollbar auto-hide fade.
-            let _ = inner.state.tick(10.0);
-            inner.state.tick(dt_secs)
+            inner.state.settle_scroll();
+            inner.state.tick_visibility(dt_secs)
         };
 
         // Smoothly interpolate hover thickness progress over ~100ms.
@@ -418,16 +404,23 @@ impl ScrollAreaHandle {
             .gpui_handle
             .set_offset(point(current_x, px(-offset_y)));
 
-        let geom = inner.state.scrollbar_geometry();
-        let opacity = inner.state.scrollbar_opacity();
-        (
-            geom,
-            opacity,
-            inner.hover_progress,
-            inner.hovered,
-            inner.dragging,
-        )
+        TickSnapshot {
+            geom: inner.state.scrollbar_geometry(),
+            opacity: inner.state.scrollbar_opacity(),
+            hover_progress: inner.hover_progress,
+            hovered: inner.hovered,
+            dragging: inner.dragging,
+        }
     }
+}
+
+#[derive(Clone, Copy)]
+struct TickSnapshot {
+    geom: ScrollbarGeometry,
+    opacity: f32,
+    hover_progress: f32,
+    hovered: bool,
+    dragging: bool,
 }
 
 /// Convenience constructor for [`ScrollArea`].
@@ -537,13 +530,10 @@ impl ParentElement for ScrollArea {
 impl RenderOnce for ScrollArea {
     fn render(self, window: &mut Window, _cx: &mut App) -> impl IntoElement {
         if let Some(chaining) = self.chaining {
-            let mut inner = self.handle.inner.borrow_mut();
-            let updated = inner.state.clone().with_chaining(chaining);
-            inner.state = updated;
+            self.handle.inner.borrow_mut().state.set_chaining(chaining);
         }
 
-        let (geom, raw_opacity, hover_progress, hovered, dragging) =
-            self.handle.sync_and_tick(self.smooth, window);
+        let snap = self.handle.sync_and_tick(self.smooth, window);
         let gpui_handle = self.handle.gpui_handle();
         let theme = self.theme;
         let smooth = self.smooth;
@@ -569,7 +559,7 @@ impl RenderOnce for ScrollArea {
                 let mut inner = wheel_handle.inner.borrow_mut();
                 let leftover = inner.state.on_wheel(delta);
                 if !smooth {
-                    let _ = inner.state.tick(10.0);
+                    inner.state.settle_scroll();
                     let current_x = inner.gpui_handle.offset().x;
                     let y = inner.state.offset();
                     inner.gpui_handle.set_offset(point(current_x, px(-y)));
@@ -602,7 +592,7 @@ impl RenderOnce for ScrollArea {
             })
             .child(inner_viewport);
 
-        if self.scroll_shadows && geom.is_scrollable() {
+        if self.scroll_shadows && snap.geom.is_scrollable() {
             let offset = self.handle.offset();
             let dist_bottom = self.handle.distance_from_bottom();
             let h = self.shadow_height.max(1.0);
@@ -618,17 +608,8 @@ impl RenderOnce for ScrollArea {
             }
         }
 
-        if self.overlay_scrollbar && geom.is_scrollable() {
-            wrapper = wrapper.child(build_scrollbar_track(
-                track_id,
-                &self.handle,
-                geom,
-                raw_opacity,
-                hover_progress,
-                hovered,
-                dragging,
-                theme,
-            ));
+        if self.overlay_scrollbar && snap.geom.is_scrollable() {
+            wrapper = wrapper.child(build_scrollbar_track(track_id, &self.handle, snap, theme));
         }
 
         wrapper
@@ -644,9 +625,7 @@ fn handle_drag_move(handle: &ScrollAreaHandle, pointer_y: f32, window: &mut Wind
     let geom = inner.state.scrollbar_geometry();
     let scroll_delta = geom.scroll_delta_for_drag(dy);
     let target = (inner.drag_start_offset + scroll_delta).clamp(0.0, geom.max_offset);
-    let delta_from_current = target - inner.state.offset();
-    inner.state.on_wheel(WheelDelta::Pixels(delta_from_current));
-    let _ = inner.state.tick(10.0);
+    inner.state.jump_to(target);
     let current_x = inner.gpui_handle.offset().x;
     let y = inner.state.offset();
     inner.gpui_handle.set_offset(point(current_x, px(-y)));
@@ -689,29 +668,24 @@ fn build_edge_shadow(top: bool, height: f32, mut color: Hsla, factor: f32) -> im
     if top { base.top_0() } else { base.bottom_0() }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_scrollbar_track(
     track_id: (ElementId, &'static str),
     handle: &ScrollAreaHandle,
-    geom: ScrollbarGeometry,
-    raw_opacity: f32,
-    hover_progress: f32,
-    hovered: bool,
-    dragging: bool,
+    snap: TickSnapshot,
     theme: ScrollbarTheme,
 ) -> impl IntoElement {
     let effective_opacity = if theme.always_visible {
         1.0
     } else {
-        raw_opacity
+        snap.opacity
     };
 
-    let active = hovered || dragging;
-    let thumb_w = theme.thickness + (theme.hover_thickness - theme.thickness) * hover_progress;
+    let active = snap.hovered || snap.dragging;
+    let thumb_w = theme.thickness + (theme.hover_thickness - theme.thickness) * snap.hover_progress;
 
-    let mut thumb_color = if dragging {
+    let mut thumb_color = if snap.dragging {
         theme.thumb_drag_color
-    } else if hovered {
+    } else if snap.hovered {
         theme.thumb_hover_color
     } else {
         theme.thumb_color
@@ -757,8 +731,8 @@ fn build_scrollbar_track(
                 let desired_thumb_start = local_y - geom.thumb_length * 0.5;
                 let delta_px = desired_thumb_start - geom.thumb_start;
                 let scroll_delta = geom.scroll_delta_for_drag(delta_px);
-                inner.state.on_wheel(WheelDelta::Pixels(scroll_delta));
-                let _ = inner.state.tick(10.0);
+                let target = (inner.state.offset() + scroll_delta).clamp(0.0, geom.max_offset);
+                inner.state.jump_to(target);
                 let current_x = inner.gpui_handle.offset().x;
                 let y = inner.state.offset();
                 inner.gpui_handle.set_offset(point(current_x, px(-y)));
@@ -773,10 +747,10 @@ fn build_scrollbar_track(
         .child(
             div()
                 .absolute()
-                .top(px(geom.thumb_start))
+                .top(px(snap.geom.thumb_start))
                 .right(px(theme.margin_right))
                 .w(px(thumb_w))
-                .h(px(geom.thumb_length))
+                .h(px(snap.geom.thumb_length))
                 .rounded(px(theme.border_radius))
                 .bg(thumb_color),
         )

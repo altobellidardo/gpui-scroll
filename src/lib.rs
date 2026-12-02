@@ -15,6 +15,24 @@
 //!   Fenwick tree.
 //! - [`state`]: Unified [`state::ScrollState`] with [`state::StickToBottom`]
 //!   and nested scroll chaining.
+//!
+//! ## Example
+//!
+//! ```rust
+//! use gpui_scroll::{ScrollState, StickToBottom, VirtualMetrics, WheelDelta};
+//!
+//! let mut metrics = VirtualMetrics::new(10_000, 44.0);
+//! metrics.set_measured_height(10, 128.0);
+//!
+//! let mut state = ScrollState::new().with_stick_to_bottom(StickToBottom::enabled(24.0));
+//! state.update_bounds(600.0, metrics.total_height());
+//! state.on_wheel(WheelDelta::Lines(-2.0));
+//!
+//! while state.tick(1.0 / 120.0) {}
+//!
+//! let visible = metrics.visible_range(state.offset(), 600.0, 2);
+//! assert!(!visible.is_empty());
+//! ```
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

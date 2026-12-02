@@ -1,6 +1,6 @@
 [package]
 name = "gpui-scroll"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.85"
 authors = ["Dardo Altobelli <altobellidardo@gmail.com>"]
