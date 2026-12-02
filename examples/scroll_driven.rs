@@ -11,7 +11,7 @@
 use gpui::{
     App, AppContext, Application, Bounds, Context, InteractiveElement, IntoElement, ParentElement,
     Render, SharedString, StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions,
-    div, hsla, px, relative, rgb, size,
+    div, hsla, linear_color_stop, linear_gradient, px, relative, rgb, size,
 };
 use gpui_scroll::{
     Easing, ScrollRange, ScrollbarTheme, ViewRange, VirtualListHandle, virtual_list,
@@ -28,7 +28,7 @@ struct ScrollDrivenDemo {
 
 impl ScrollDrivenDemo {
     fn new() -> Self {
-        let list = VirtualListHandle::new(200, 112.0);
+        let list = VirtualListHandle::new(200, 80.0);
         // Reserve top spacer equal to the expanded header height so item #0 starts cleanly below it.
         list.set_item_height(0, HEADER_EXPANDED + 12.0);
         Self {
@@ -37,29 +37,44 @@ impl ScrollDrivenDemo {
         }
     }
 
-    fn render_shrinking_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn header_metrics(&self) -> (f32, f32, f32, f32, f32) {
         let tl = self
             .list
             .timeline()
             .with_reduced_motion(self.reduced_motion);
-        let shrink_range = ScrollRange::Pixels(0.0..SHRINK_DISTANCE);
-
-        let header_h = tl.map(
-            &shrink_range,
-            HEADER_EXPANDED..HEADER_COLLAPSED,
-            Easing::EaseOutCubic,
-        );
-        let subtitle_alpha = tl.map(&shrink_range, 1.0..0.0, Easing::EaseOutQuad);
-        let compact_badge_alpha = tl.map(
-            &ScrollRange::Pixels(60.0..SHRINK_DISTANCE),
-            0.0..1.0,
-            Easing::EaseOutQuad,
-        );
+        let shrink = ScrollRange::Pixels(0.0..SHRINK_DISTANCE);
         let read_progress = self
             .list
             .timeline()
             .progress(&ScrollRange::Percent(0.0..1.0));
-        let parallax_y = tl.map(&shrink_range, 0.0..-28.0, Easing::Linear);
+        if self.reduced_motion {
+            return (HEADER_COLLAPSED, 0.0, 1.0, read_progress, 0.0);
+        }
+        (
+            tl.map(
+                &shrink,
+                HEADER_EXPANDED..HEADER_COLLAPSED,
+                Easing::EaseOutCubic,
+            ),
+            tl.map(&shrink, 1.0..0.0, Easing::EaseOutQuad),
+            tl.map(
+                &ScrollRange::Pixels(60.0..SHRINK_DISTANCE),
+                0.0..1.0,
+                Easing::EaseOutQuad,
+            ),
+            read_progress,
+            tl.map(&shrink, 0.0..-28.0, Easing::Linear),
+        )
+    }
+
+    fn render_shrinking_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (header_h, subtitle_alpha, compact_badge_alpha, read_progress, parallax_y) =
+            self.header_metrics();
+        let hero_glow = linear_gradient(
+            180.0,
+            linear_color_stop(hsla(0.66, 0.85, 0.62, 0.16), 0.0),
+            linear_color_stop(hsla(0.66, 0.85, 0.62, 0.0), 1.0),
+        );
 
         let badge = div()
             .px_2()
@@ -89,8 +104,8 @@ impl ScrollDrivenDemo {
                     .top(px(parallax_y))
                     .left_0()
                     .right_0()
-                    .h(px(96.0))
-                    .bg(hsla(0.66, 0.85, 0.62, 0.10)),
+                    .h(px(HEADER_EXPANDED))
+                    .bg(hero_glow),
             )
             .child(
                 div()
