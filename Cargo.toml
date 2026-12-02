@@ -26,6 +26,10 @@ required-features = ["gpui"]
 name = "virtual_list"
 required-features = ["gpui"]
 
+[[example]]
+name = "scroll_driven"
+required-features = ["gpui"]
+
 [package.metadata.docs.rs]
 no-default-features = true
 

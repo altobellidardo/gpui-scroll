@@ -40,6 +40,7 @@
 pub mod physics;
 pub mod scrollbar;
 pub mod state;
+pub mod timeline;
 pub mod virtual_list;
 
 #[cfg(feature = "gpui")]
@@ -57,4 +58,5 @@ pub use gpui_virtual::{ScrollbarMarker, VirtualList, VirtualListHandle, virtual_
 pub use physics::{ScrollPhysics, SmoothScrollConfig, WheelDelta};
 pub use scrollbar::{ScrollbarGeometry, ScrollbarStyle, ScrollbarVisibility};
 pub use state::{EdgeThresholdTracker, ScrollChaining, ScrollState, StickToBottom};
+pub use timeline::{Easing, ScrollRange, ScrollTimeline, ViewRange, ViewTimeline, lerp};
 pub use virtual_list::{ScrollAlign, VirtualMetrics};

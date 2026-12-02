@@ -17,6 +17,7 @@ use crate::gpui_ext::{ScrollbarTheme, from_gpui_scroll_delta_y};
 use crate::physics::SmoothScrollConfig;
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle};
 use crate::state::{EdgeThresholdTracker, ScrollChaining, ScrollState, StickToBottom};
+use crate::timeline::{ScrollTimeline, ViewTimeline};
 use crate::virtual_list::{ScrollAlign, VirtualMetrics};
 
 /// A colored indicator painted directly on the overlay scrollbar track.
@@ -219,6 +220,29 @@ impl VirtualListHandle {
             return 0.0;
         }
         (inner.state.offset() / max).clamp(0.0, 1.0)
+    }
+
+    /// Creates a [`ScrollTimeline`] snapshot for this virtual list.
+    #[must_use]
+    pub fn timeline(&self) -> ScrollTimeline {
+        let inner = self.inner.borrow();
+        ScrollTimeline::new(
+            inner.state.offset(),
+            inner.state.scrollbar_geometry().max_offset,
+        )
+    }
+
+    /// Creates a [`ViewTimeline`] for item `index` using its `O(log n)` Fenwick-tree
+    /// offset and measured height against the current viewport.
+    #[must_use]
+    pub fn view_timeline(&self, index: usize) -> ViewTimeline {
+        let inner = self.inner.borrow();
+        let vh = inner
+            .viewport_bounds
+            .map_or(0.0, |b| f32::from(b.size.height).max(0.0));
+        let item_top = inner.metrics.item_offset(index);
+        let item_h = inner.metrics.item_height(index).unwrap_or(0.0);
+        ViewTimeline::new(item_top, item_h, inner.state.offset(), vh)
     }
 
     /// Returns the currently visible item index range expanded by `overscan`.

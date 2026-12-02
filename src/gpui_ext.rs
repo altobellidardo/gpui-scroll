@@ -15,6 +15,7 @@ use gpui::{
 use crate::physics::{SmoothScrollConfig, WheelDelta};
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle};
 use crate::state::{ScrollChaining, ScrollState, StickToBottom};
+use crate::timeline::ScrollTimeline;
 
 /// Converts a GPUI [`gpui::ScrollDelta`] along the vertical axis into a [`WheelDelta`].
 ///
@@ -322,6 +323,16 @@ impl ScrollAreaHandle {
             return 0.0;
         }
         (inner.state.offset() / max).clamp(0.0, 1.0)
+    }
+
+    /// Creates a [`ScrollTimeline`] snapshot bound to this handle's current offset and `max_offset`.
+    #[must_use]
+    pub fn timeline(&self) -> ScrollTimeline {
+        let inner = self.inner.borrow();
+        ScrollTimeline::new(
+            inner.state.offset(),
+            inner.state.scrollbar_geometry().max_offset,
+        )
     }
 
     /// Smoothly animates to `offset_y` pixels from the top.
