@@ -53,10 +53,13 @@ Goal: Make rendering 100,000+ variable-height items at 120fps effortless, with z
 
 ---
 
-## `v0.4` — Sticky Headers, 2D Scrolling, Snap & Custom Renderers
+## `v0.4` — Scroll-Driven Animations, Sticky Headers, 2D & Snap
 
-Goal: Cover advanced desktop UI patterns found in tables, editors, file trees, galleries, and dashboards.
+Goal: Bring CSS Scroll-Driven Animations (`scroll()` / `view()`) to native GPUI apps and cover advanced desktop UI patterns found in tables, editors, galleries, and dashboards.
 
+- [ ] `timeline` core module (0-deps): `ScrollTimeline` (`ScrollRange::Pixels` / `Percent`) for shrinking headers, reading progress bars, and scrollytelling
+- [ ] `ViewTimeline` with CSS-standard `ViewRange` phases (`Entry`, `Contain`, `Exit`, `Cover`) for reveal, fade/scale, and parallax effects
+- [ ] Built-in `prefers-reduced-motion` fallback returning neutral resting values automatically
 - [ ] Sticky section headers inside `VirtualList`
 - [ ] Horizontal (`overflow_x`) and 2D (`both`) scroll areas with dual overlay scrollbars + `Shift + Wheel` horizontal scrolling
 - [ ] Custom thumb renderer & floating drag badge/tooltip (e.g. show current date, line number, or letter while dragging)
