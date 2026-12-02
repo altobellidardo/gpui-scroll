@@ -18,6 +18,10 @@ gpui = ["dep:gpui"]
 [dependencies]
 gpui = { version = "0.2.2", optional = true }
 
+[[example]]
+name = "scroll_area"
+required-features = ["gpui"]
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
