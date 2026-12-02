@@ -2,10 +2,15 @@
 //!
 //! Run with: `cargo run --example virtual_list --release`
 
+mod common;
+
+use common::{
+    bg_canvas, bg_inset, bg_surface, bg_surface_hover, bg_toolbar, border_strong, border_subtle,
+    brand_lockup, canvas_shadow, control_button, text_muted, text_primary, text_secondary,
+};
 use gpui::{
     App, AppContext, Application, Bounds, Context, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions,
-    div, hsla, px, rgb, size,
+    Render, SharedString, Styled, Window, WindowBounds, WindowOptions, div, hsla, px, rgb, size,
 };
 use gpui_scroll::{
     ScrollAlign, ScrollbarMarker, ScrollbarTheme, StickToBottom, VirtualListHandle, virtual_list,
@@ -22,22 +27,21 @@ struct VirtualDemo {
 
 impl VirtualDemo {
     fn new() -> Self {
-        let list = VirtualListHandle::new(INITIAL_ITEMS, 56.0)
+        let list = VirtualListHandle::new(INITIAL_ITEMS, 64.0)
             .with_stick_to_bottom(StickToBottom::enabled(24.0));
 
-        // Sample colored markers across the 100,000 items (errors in red, warnings in amber).
+        // Colored track markers across the 100,000 items (coral errors, amber warnings).
         let mut markers = Vec::new();
-        for step in 1..=20 {
-            let pos = (step as f32) / 21.0;
+        for step in 1..=22 {
+            let pos = (step as f32) / 23.0;
             let color = if step % 3 == 0 {
-                hsla(0.0, 0.85, 0.60, 0.90)
+                hsla(0.97, 0.85, 0.62, 0.90)
             } else {
-                hsla(0.11, 0.90, 0.58, 0.75)
+                hsla(0.10, 0.92, 0.56, 0.78)
             };
             markers.push(ScrollbarMarker::new(pos, color).height(3.0));
         }
 
-        // Start at the top so users immediately see item #0 and can jump anywhere.
         list.jump_to_index(0, ScrollAlign::Start);
 
         Self {
@@ -46,37 +50,6 @@ impl VirtualDemo {
             smooth: true,
             always_visible: true,
         }
-    }
-
-    fn button(
-        id: &'static str,
-        label: &'static str,
-        active: bool,
-        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        div()
-            .id(id)
-            .px_3()
-            .py_1()
-            .rounded_md()
-            .text_sm()
-            .cursor_pointer()
-            .bg(if active {
-                rgb(0x63_66_f1)
-            } else {
-                rgb(0x1f_24_33)
-            })
-            .text_color(if active {
-                rgb(0xff_ff_ff)
-            } else {
-                rgb(0xcb_d5_e1)
-            })
-            .on_click(cx.listener(move |this, _, window, cx| {
-                on_click(this, window, cx);
-                cx.notify();
-            }))
-            .child(label)
     }
 
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -88,31 +61,15 @@ impl VirtualDemo {
             .flex()
             .items_center()
             .justify_between()
-            .px_4()
+            .px_5()
             .py_3()
-            .bg(rgb(0x14_18_24))
+            .bg(bg_toolbar())
             .border_b_1()
-            .border_color(rgb(0x25_2b_3d))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_base()
-                            .text_color(rgb(0xf8_fa_fc))
-                            .child("gpui-scroll · VirtualList"),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(0x94_a3_b8))
-                            .child(SharedString::from(format!(
-                                "Rendering {rendered_count} / {total_items} items · {pct:.0}%"
-                            ))),
-                    ),
-            )
+            .border_color(border_subtle())
+            .child(brand_lockup(
+                "VirtualList · 100k",
+                format!("Rendering {rendered_count} / {total_items} · {pct:.0}%"),
+            ))
             .child(self.render_controls(cx))
     }
 
@@ -121,48 +78,47 @@ impl VirtualDemo {
             .flex()
             .items_center()
             .gap_2()
-            .child(Self::button(
+            .child(control_button(
                 "jump-0",
                 "#0",
                 false,
-                |this, window, _| {
+                |this: &mut Self, w, _| {
                     this.list.scroll_to_index(0, ScrollAlign::Start);
-                    window.refresh();
+                    w.refresh();
                 },
                 cx,
             ))
-            .child(Self::button(
+            .child(control_button(
                 "jump-50k",
                 "#50,000",
                 false,
-                |this, window, _| {
+                |this: &mut Self, w, _| {
                     this.list.scroll_to_index(50_000, ScrollAlign::Center);
-                    window.refresh();
+                    w.refresh();
                 },
                 cx,
             ))
-            .child(Self::button(
+            .child(control_button(
                 "jump-end",
                 "Bottom",
                 false,
-                |this, window, _| {
+                |this: &mut Self, w, _| {
                     this.list.scroll_to_bottom();
-                    window.refresh();
+                    w.refresh();
                 },
                 cx,
             ))
-            .child(Self::button(
+            .child(control_button(
                 "append-item",
                 "+ Append",
                 false,
-                |this, window, _| {
-                    let next = this.list.len() + 1;
-                    this.list.set_item_count(next);
-                    window.refresh();
+                |this: &mut Self, w, _| {
+                    this.list.set_item_count(this.list.len() + 1);
+                    w.refresh();
                 },
                 cx,
             ))
-            .child(Self::button(
+            .child(control_button(
                 "toggle-smooth",
                 if self.smooth {
                     "Smooth: ON"
@@ -170,10 +126,10 @@ impl VirtualDemo {
                     "Smooth: OFF"
                 },
                 self.smooth,
-                |this, _, _| this.smooth = !this.smooth,
+                |this: &mut Self, _, _| this.smooth = !this.smooth,
                 cx,
             ))
-            .child(Self::button(
+            .child(control_button(
                 "toggle-bar",
                 if self.always_visible {
                     "Bar: Always"
@@ -181,7 +137,7 @@ impl VirtualDemo {
                     "Bar: Auto"
                 },
                 self.always_visible,
-                |this, _, _| this.always_visible = !this.always_visible,
+                |this: &mut Self, _, _| this.always_visible = !this.always_visible,
                 cx,
             ))
     }
@@ -191,72 +147,101 @@ fn render_log_row(ix: usize) -> impl IntoElement {
     let is_error = ix % 37 == 0;
     let is_warn = !is_error && ix % 11 == 0;
 
-    let (badge, badge_bg, border_hex) = if is_error {
-        ("ERROR", rgb(0x99_1b_1b), rgb(0x7f_1d_1d))
+    let (badge, pill_bg, text_col, border_col) = if is_error {
+        (
+            "ERROR",
+            hsla(0.97, 0.85, 0.60, 0.16),
+            rgb(0xfb_71_85),
+            hsla(0.97, 0.70, 0.50, 0.35),
+        )
     } else if is_warn {
-        ("WARN", rgb(0x92_40_0e), rgb(0x78_35_0f))
+        (
+            "WARN",
+            hsla(0.10, 0.90, 0.55, 0.15),
+            rgb(0xfb_bf_24),
+            hsla(0.10, 0.75, 0.48, 0.32),
+        )
     } else {
-        ("INFO", rgb(0x1e_29_3b), rgb(0x25_2b_3d))
+        (
+            "INFO",
+            hsla(0.60, 0.40, 0.60, 0.12),
+            text_secondary(),
+            hsla(0.64, 0.24, 0.16, 1.0),
+        )
     };
 
-    let mut row = div()
-        .mx_4()
-        .my_1()
-        .p_3()
-        .rounded_lg()
-        .bg(rgb(0x17_1c_2a))
+    let mut card = div()
+        .w_full()
+        .max_w(px(740.0))
+        .p_3p5()
+        .rounded_xl()
+        .bg(bg_surface())
         .border_1()
-        .border_color(border_hex)
+        .border_color(border_col)
+        .hover(|s| s.bg(bg_surface_hover()).border_color(border_strong()))
         .flex()
         .flex_col()
-        .gap_1()
+        .gap_1p5()
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap_2()
+                .justify_between()
                 .child(
                     div()
-                        .px_2()
-                        .py_0p5()
-                        .rounded_sm()
-                        .bg(badge_bg)
-                        .text_xs()
-                        .text_color(rgb(0xf8_fa_fc))
-                        .child(badge),
+                        .flex()
+                        .items_center()
+                        .gap_2p5()
+                        .child(
+                            div()
+                                .px_2()
+                                .py_0p5()
+                                .rounded_md()
+                                .bg(pill_bg)
+                                .text_xs()
+                                .text_color(text_col)
+                                .child(badge),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(text_primary())
+                                .child(SharedString::from(format!("Event #{ix:06}"))),
+                        ),
                 )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(0xf1_f5_f9))
-                        .child(SharedString::from(format!("Event #{ix:06}"))),
-                ),
+                .child(div().text_xs().text_color(text_muted()).child("O(log n)")),
         );
 
     if is_warn {
-        row = row.child(
-            div()
-                .text_xs()
-                .text_color(rgb(0xfc_d3_4d))
-                .child("Medium variable-height row: auto-measured into Fenwick tree in O(log n)."),
-        );
+        card =
+            card.child(div().text_xs().text_color(rgb(0xfc_d3_4d)).child(
+                "Variable-height warning row — auto-measured into Fenwick tree without jank.",
+            ));
     } else if is_error {
-        row = row
-            .child(div().text_xs().text_color(rgb(0xfc_a5_a5)).child(
-                "Tall variable-height stack trace row — scroll anchoring keeps the viewport stable.",
+        card = card
+            .child(div().text_xs().text_color(rgb(0xfd_a4_af)).child(
+                "Tall stack-trace row — scroll anchoring keeps the viewport rock-solid.",
             ))
             .child(
                 div()
-                    .p_2()
-                    .rounded_sm()
-                    .bg(rgb(0x11_15_20))
+                    .p_2p5()
+                    .rounded_lg()
+                    .bg(bg_inset())
+                    .border_1()
+                    .border_color(border_subtle())
                     .text_xs()
-                    .text_color(rgb(0x94_a3_b8))
-                    .child("at gpui_scroll::virtual_list::VirtualMetrics::index_at_offset (O(log n))\nat gpui_scroll::gpui_virtual::VirtualList::render"),
+                    .text_color(text_secondary())
+                    .child("at gpui_scroll::virtual_list::VirtualMetrics::index_at_offset\nat gpui_scroll::gpui_virtual::VirtualList::render"),
             );
     }
 
-    row
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .px_6()
+        .py_1()
+        .child(card)
 }
 
 impl Render for VirtualDemo {
@@ -271,7 +256,7 @@ impl Render for VirtualDemo {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(0x0f_11_1a))
+            .bg(bg_canvas())
             .child(self.render_header(cx))
             .child(
                 virtual_list("main-virtual-list", &self.list, |ix, _window, _cx| {
@@ -282,8 +267,8 @@ impl Render for VirtualDemo {
                 .overscan(4)
                 .smooth(self.smooth)
                 .scroll_shadows(true)
-                .shadow_color(hsla(0.64, 0.27, 0.06, 0.95))
-                .shadow_height(48.0)
+                .shadow_color(canvas_shadow())
+                .shadow_height(52.0)
                 .scrollbar_theme(theme)
                 .markers(self.markers.clone()),
             )
