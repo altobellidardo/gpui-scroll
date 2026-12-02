@@ -174,6 +174,12 @@ impl ScrollState {
             .update_from_scroll(self.physics.current(), self.physics.max_offset());
     }
 
+    /// Applies a scroll-anchoring adjustment when an item at `item_top` changes
+    /// height by `delta`, preserving any in-flight smooth scroll target.
+    pub fn apply_anchor(&mut self, item_top: f32, delta: f32) {
+        self.physics.apply_anchor(item_top, delta);
+    }
+
     /// Snaps any in-flight scroll animation directly to its target without advancing
     /// the scrollbar auto-hide fade timer.
     pub fn settle_scroll(&mut self) {

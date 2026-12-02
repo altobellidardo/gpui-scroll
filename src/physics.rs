@@ -106,6 +106,20 @@ impl ScrollPhysics {
         self.target = offset.clamp(0.0, self.max_offset);
     }
 
+    /// Adjusts `current` and/or `target` for scroll anchoring when an item at
+    /// `item_top` changes height by `delta` without cancelling an in-flight animation.
+    pub fn apply_anchor(&mut self, item_top: f32, delta: f32) {
+        if !item_top.is_finite() || !delta.is_finite() || delta == 0.0 {
+            return;
+        }
+        if item_top < self.current {
+            self.current = (self.current + delta).clamp(0.0, self.max_offset);
+        }
+        if item_top < self.target {
+            self.target = (self.target + delta).clamp(0.0, self.max_offset);
+        }
+    }
+
     /// Converts a [`WheelDelta`] into pixels using the current configuration.
     #[must_use]
     pub fn delta_to_pixels(&self, delta: WheelDelta) -> f32 {
@@ -228,5 +242,17 @@ mod tests {
         assert!((overflow).abs() < f32::EPSILON);
         assert!((physics.current() - 100.0).abs() < f32::EPSILON);
         assert!((physics.target() - 100.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn apply_anchor_preserves_in_flight_scroll_target() {
+        let mut physics = ScrollPhysics::new(SmoothScrollConfig::default());
+        physics.set_max_offset(10_000.0);
+        physics.jump_to(5000.0);
+        physics.scroll_to(0.0);
+
+        physics.apply_anchor(4000.0, 50.0);
+        assert!((physics.current() - 5050.0).abs() < f32::EPSILON);
+        assert!(physics.target().abs() < f32::EPSILON);
     }
 }

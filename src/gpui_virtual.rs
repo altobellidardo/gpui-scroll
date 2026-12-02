@@ -158,17 +158,15 @@ impl VirtualListHandle {
     /// automatically applying scroll anchoring if the item is above the viewport.
     pub fn set_item_height(&self, index: usize, height: f32) {
         let mut inner = self.inner.borrow_mut();
-        let current = inner.state.offset();
-        let anchor = inner
-            .metrics
-            .set_measured_height_anchored(index, height, current);
+        let item_top = inner.metrics.item_offset(index);
+        let delta = inner.metrics.set_measured_height(index, height);
         let total = inner.metrics.total_height();
         if let Some(bounds) = inner.viewport_bounds {
             let vh = f32::from(bounds.size.height).max(0.0);
             inner.state.update_bounds(vh, total);
         }
-        if anchor != 0.0 {
-            inner.state.jump_to(current + anchor);
+        if delta != 0.0 {
+            inner.state.apply_anchor(item_top, delta);
         }
     }
 
@@ -610,20 +608,18 @@ fn build_row_probe(handle: &VirtualListHandle, ix: usize) -> impl IntoElement {
                 return;
             }
             let mut inner = row_handle.inner.borrow_mut();
-            let current = inner.state.offset();
             let prev = inner.metrics.item_height(ix).unwrap_or(0.0);
             if (measured_h - prev).abs() > 0.5 {
-                let anchor = inner
-                    .metrics
-                    .set_measured_height_anchored(ix, measured_h, current);
+                let item_top = inner.metrics.item_offset(ix);
+                let delta = inner.metrics.set_measured_height(ix, measured_h);
                 let total = inner.metrics.total_height();
                 if let Some(vb) = inner.viewport_bounds {
                     inner
                         .state
                         .update_bounds(f32::from(vb.size.height).max(0.0), total);
                 }
-                if anchor != 0.0 {
-                    inner.state.jump_to(current + anchor);
+                if delta != 0.0 {
+                    inner.state.apply_anchor(item_top, delta);
                 }
                 window.request_animation_frame();
             }
