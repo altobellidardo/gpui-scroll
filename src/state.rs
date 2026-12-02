@@ -63,6 +63,76 @@ impl StickToBottom {
     }
 }
 
+/// Edge-triggered threshold detector for infinite scroll (`on_reach_start` / `on_reach_end`).
+///
+/// Fires once when the scroll offset enters the threshold zone and automatically
+/// re-arms once the offset leaves the zone (for example, after new items are appended
+/// or the user scrolls away).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct EdgeThresholdTracker {
+    start_fired: bool,
+    end_fired: bool,
+}
+
+impl EdgeThresholdTracker {
+    /// Creates a new tracker with neither edge triggered.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            start_fired: false,
+            end_fired: false,
+        }
+    }
+
+    /// Checks whether the scroll offset just entered the start threshold zone (`offset <= threshold_px`).
+    pub fn check_start(&mut self, offset: f32, max_offset: f32, threshold_px: f32) -> bool {
+        if !offset.is_finite()
+            || !max_offset.is_finite()
+            || !threshold_px.is_finite()
+            || max_offset <= 0.0
+        {
+            return false;
+        }
+        let threshold = threshold_px.max(0.0);
+        if offset <= threshold {
+            if !self.start_fired {
+                self.start_fired = true;
+                return true;
+            }
+        } else {
+            self.start_fired = false;
+        }
+        false
+    }
+
+    /// Checks whether the scroll offset just entered the end threshold zone
+    /// (`distance_from_bottom <= threshold_px`).
+    pub fn check_end(
+        &mut self,
+        distance_from_bottom: f32,
+        max_offset: f32,
+        threshold_px: f32,
+    ) -> bool {
+        if !distance_from_bottom.is_finite()
+            || !max_offset.is_finite()
+            || !threshold_px.is_finite()
+            || max_offset <= 0.0
+        {
+            return false;
+        }
+        let threshold = threshold_px.max(0.0);
+        if distance_from_bottom <= threshold {
+            if !self.end_fired {
+                self.end_fired = true;
+                return true;
+            }
+        } else {
+            self.end_fired = false;
+        }
+        false
+    }
+}
+
 /// High-level scroll container state combining physics, overlay scrollbar,
 /// nested scroll chaining, and optional `StickToBottom`.
 #[derive(Debug, Clone)]
@@ -289,5 +359,27 @@ mod tests {
         state.settle_scroll();
         assert!((state.offset() - 800.0).abs() < f32::EPSILON);
         assert!((state.scrollbar_opacity() - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn edge_tracker_fires_once_and_rearms_when_leaving_threshold() {
+        let mut tracker = EdgeThresholdTracker::new();
+        // Empty / non-scrollable content never triggers
+        assert!(!tracker.check_end(0.0, 0.0, 200.0));
+
+        // Enters end zone -> fires once
+        assert!(tracker.check_end(150.0, 2000.0, 200.0));
+        // Still inside end zone -> deduplicated
+        assert!(!tracker.check_end(50.0, 2000.0, 200.0));
+        // Content grows (distance_from_bottom > 200) -> re-arms
+        assert!(!tracker.check_end(600.0, 2600.0, 200.0));
+        // Enters end zone again -> fires again
+        assert!(tracker.check_end(180.0, 2600.0, 200.0));
+
+        // Same behavior for start edge
+        assert!(tracker.check_start(10.0, 2600.0, 100.0));
+        assert!(!tracker.check_start(0.0, 2600.0, 100.0));
+        assert!(!tracker.check_start(300.0, 2600.0, 100.0));
+        assert!(tracker.check_start(50.0, 2600.0, 100.0));
     }
 }

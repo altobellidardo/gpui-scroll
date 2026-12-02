@@ -16,7 +16,7 @@ use gpui::{
 use crate::gpui_ext::{ScrollbarTheme, from_gpui_scroll_delta_y};
 use crate::physics::SmoothScrollConfig;
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle};
-use crate::state::{ScrollChaining, ScrollState, StickToBottom};
+use crate::state::{EdgeThresholdTracker, ScrollChaining, ScrollState, StickToBottom};
 use crate::virtual_list::{ScrollAlign, VirtualMetrics};
 
 /// A colored indicator painted directly on the overlay scrollbar track.
@@ -56,6 +56,7 @@ impl ScrollbarMarker {
 struct VirtualListInner {
     state: ScrollState,
     metrics: VirtualMetrics,
+    edge_tracker: EdgeThresholdTracker,
     viewport_bounds: Option<Bounds<Pixels>>,
     hovered: bool,
     dragging: bool,
@@ -83,6 +84,7 @@ impl VirtualListHandle {
             inner: Rc::new(RefCell::new(VirtualListInner {
                 state: ScrollState::new(),
                 metrics,
+                edge_tracker: EdgeThresholdTracker::new(),
                 viewport_bounds: None,
                 hovered: false,
                 dragging: false,
@@ -348,6 +350,7 @@ struct VirtualSnapshot {
 }
 
 type RenderItemFn = Box<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
+type EdgeCallback = Box<dyn FnOnce(&mut Window, &mut App)>;
 
 /// Convenience constructor for [`VirtualList`].
 #[must_use]
@@ -381,6 +384,8 @@ pub struct VirtualList {
     shadow_height: f32,
     theme: ScrollbarTheme,
     markers: Vec<ScrollbarMarker>,
+    on_reach_start: Option<(f32, EdgeCallback)>,
+    on_reach_end: Option<(f32, EdgeCallback)>,
     chaining: Option<ScrollChaining>,
     style: StyleRefinement,
 }
@@ -407,6 +412,8 @@ impl VirtualList {
             shadow_height: 32.0,
             theme: ScrollbarTheme::default(),
             markers: Vec::new(),
+            on_reach_start: None,
+            on_reach_end: None,
             chaining: None,
             style: StyleRefinement::default(),
         }
@@ -444,6 +451,36 @@ impl VirtualList {
     #[must_use]
     pub fn markers(mut self, markers: Vec<ScrollbarMarker>) -> Self {
         self.markers = markers;
+        self
+    }
+
+    /// Registers an infinite-scroll callback invoked on the next frame whenever the
+    /// user scrolls within `threshold_px` pixels of the start (`0.0`).
+    ///
+    /// Fires once per entry into the threshold zone and automatically re-arms after
+    /// scrolling past `threshold_px`.
+    #[must_use]
+    pub fn on_reach_start(
+        mut self,
+        threshold_px: f32,
+        callback: impl FnOnce(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_reach_start = Some((threshold_px, Box::new(callback)));
+        self
+    }
+
+    /// Registers an infinite-scroll callback invoked on the next frame whenever the
+    /// user scrolls within `threshold_px` pixels of the bottom (`max_offset`).
+    ///
+    /// Fires once per entry into the threshold zone and automatically re-arms once
+    /// more items are appended or the user scrolls up past `threshold_px`.
+    #[must_use]
+    pub fn on_reach_end(
+        mut self,
+        threshold_px: f32,
+        callback: impl FnOnce(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_reach_end = Some((threshold_px, Box::new(callback)));
         self
     }
 
@@ -493,6 +530,14 @@ impl RenderOnce for VirtualList {
             .sync_and_tick(self.smooth, self.overscan, window);
         let smooth = self.smooth;
         let track_id = (self.id.clone(), "vtrack");
+
+        dispatch_edge_callbacks(
+            &self.handle,
+            &snap,
+            self.on_reach_start,
+            self.on_reach_end,
+            window,
+        );
 
         let viewport_probe = build_viewport_probe(&self.handle);
         let rendered_rows: Vec<AnyElement> = snap
@@ -574,6 +619,34 @@ impl RenderOnce for VirtualList {
         }
 
         wrapper
+    }
+}
+
+fn dispatch_edge_callbacks(
+    handle: &VirtualListHandle,
+    snap: &VirtualSnapshot,
+    on_reach_start: Option<(f32, EdgeCallback)>,
+    on_reach_end: Option<(f32, EdgeCallback)>,
+    window: &mut Window,
+) {
+    if !snap.geom.is_scrollable() {
+        return;
+    }
+    let dist_bottom = (snap.geom.max_offset - snap.offset).max(0.0);
+    let mut inner = handle.inner.borrow_mut();
+    if let Some((threshold, cb)) = on_reach_start
+        && inner
+            .edge_tracker
+            .check_start(snap.offset, snap.geom.max_offset, threshold)
+    {
+        window.on_next_frame(cb);
+    }
+    if let Some((threshold, cb)) = on_reach_end
+        && inner
+            .edge_tracker
+            .check_end(dist_bottom, snap.geom.max_offset, threshold)
+    {
+        window.on_next_frame(cb);
     }
 }
 
