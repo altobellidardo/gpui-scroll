@@ -66,6 +66,7 @@ Goal: Bring CSS Scroll-Driven Animations (`scroll()` / `view()`) to native GPUI 
 - [ ] CSS-like scroll snap points (`ScrollSnap::Start | Center | End`) for carousels and galleries
 - [ ] Keyboard scrolling bindings (`ArrowUp`/`ArrowDown`, `PageUp`/`PageDown`, `Home`/`End`, `Space`)
 - [ ] Scroll-into-view helper for focused elements inside a `ScrollArea`
+- [ ] Optional gesture scroll latching (keep wheel gestures locked to the starting container until a short pause or intentional pointer move)
 - [ ] Optional rubber-band overscroll rendering for macOS-like feel
 
 ---
