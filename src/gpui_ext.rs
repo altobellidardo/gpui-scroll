@@ -476,22 +476,22 @@ impl RenderOnce for ScrollArea {
         let outer = outer.relative().overflow_hidden().min_h_0().min_w_0();
 
         let track_id = (self.id.clone(), "track");
-        let inner_viewport = div()
-            .id(self.id)
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&gpui_handle)
+        // Intercept wheel events on an inner child wrapper so they run in Bubble
+        // phase *before* GPUI's built-in `overflow_y_scroll()` listener on the
+        // parent viewport (which would otherwise jump the raw offset immediately).
+        let content_interceptor = div()
+            .w_full()
             .on_scroll_wheel(move |event, window, cx| {
                 let delta = from_gpui_scroll_delta_y(event.delta);
                 let mut inner = wheel_handle.inner.borrow_mut();
                 let leftover = inner.state.on_wheel(delta);
                 if !smooth {
                     let _ = inner.state.tick(10.0);
+                    let current_x = inner.gpui_handle.offset().x;
+                    let y = inner.state.offset();
+                    inner.gpui_handle.set_offset(point(current_x, px(-y)));
                 }
                 inner.last_tick = Some(Instant::now());
-                let current_x = inner.gpui_handle.offset().x;
-                let y = inner.state.offset();
-                inner.gpui_handle.set_offset(point(current_x, px(-y)));
 
                 if leftover.abs() < f32::EPSILON {
                     cx.stop_propagation();
@@ -499,6 +499,13 @@ impl RenderOnce for ScrollArea {
                 window.refresh();
             })
             .children(self.children);
+
+        let inner_viewport = div()
+            .id(self.id)
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&gpui_handle)
+            .child(content_interceptor);
 
         let mut wrapper = outer
             .on_mouse_move(move |event, window, _cx| {

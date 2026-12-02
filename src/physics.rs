@@ -25,9 +25,9 @@ pub struct SmoothScrollConfig {
 impl Default for SmoothScrollConfig {
     fn default() -> Self {
         Self {
-            line_height: 36.0,
-            smoothing_half_life_secs: 0.045,
-            stop_epsilon: 0.25,
+            line_height: 48.0,
+            smoothing_half_life_secs: 0.065,
+            stop_epsilon: 0.2,
             pixel_multiplier: 1.0,
         }
     }
