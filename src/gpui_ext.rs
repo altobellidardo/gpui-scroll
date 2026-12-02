@@ -471,8 +471,9 @@ impl RenderOnce for ScrollArea {
         let up_handle = self.handle.clone();
         let up_out_handle = self.handle.clone();
 
-        let mut outer = div().relative().overflow_hidden();
+        let mut outer = div();
         *outer.style() = self.style;
+        let outer = outer.relative().overflow_hidden().min_h_0().min_w_0();
 
         let track_id = (self.id.clone(), "track");
         let inner_viewport = div()
