@@ -1,0 +1,226 @@
+//! Overlay scrollbar geometry, clamping, and auto-hide state machine.
+
+/// Visual and behavioral configuration for an overlay scrollbar.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollbarStyle {
+    /// Cross-axis thickness of the thumb in pixels.
+    pub thickness: f32,
+    /// Minimum main-axis length of the thumb in pixels so it never disappears on huge lists.
+    pub min_thumb_length: f32,
+    /// Padding at both ends of the scrollbar track in pixels.
+    pub track_padding: f32,
+    /// Delay in milliseconds before an idle scrollbar begins fading out.
+    pub auto_hide_delay_ms: f32,
+    /// Duration in milliseconds of the fade-out transition.
+    pub fade_duration_ms: f32,
+}
+
+impl Default for ScrollbarStyle {
+    fn default() -> Self {
+        Self {
+            thickness: 6.0,
+            min_thumb_length: 28.0,
+            track_padding: 2.0,
+            auto_hide_delay_ms: 800.0,
+            fade_duration_ms: 200.0,
+        }
+    }
+}
+
+/// Computed thumb geometry along the scroll axis.
+///
+/// Guarantees that the thumb stays strictly within the track bounds even when
+/// `scroll_offset` momentarily overshoots `0..=max_offset` (e.g. during
+/// bottom-aligned list updates or rubber-band overscroll).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollbarGeometry {
+    /// Start coordinate of the thumb relative to the track origin.
+    pub thumb_start: f32,
+    /// Length of the thumb along the scroll axis.
+    pub thumb_length: f32,
+    /// Usable track length after subtracting `2 * track_padding`.
+    pub track_length: f32,
+    /// Maximum scroll offset (`(content_size - viewport_size).max(0.0)`).
+    pub max_offset: f32,
+}
+
+impl ScrollbarGeometry {
+    /// Computes scrollbar thumb geometry for the given viewport and content dimensions.
+    #[must_use]
+    pub fn compute(
+        scroll_offset: f32,
+        viewport_size: f32,
+        content_size: f32,
+        style: &ScrollbarStyle,
+    ) -> Self {
+        let track_length = (viewport_size - 2.0 * style.track_padding).max(0.0);
+        let max_offset = (content_size - viewport_size).max(0.0);
+
+        if max_offset <= 0.0 || track_length <= 0.0 || content_size <= 0.0 {
+            return Self {
+                thumb_start: style.track_padding,
+                thumb_length: 0.0,
+                track_length,
+                max_offset: 0.0,
+            };
+        }
+
+        let proportional = (viewport_size / content_size) * track_length;
+        let thumb_length = proportional.max(style.min_thumb_length).min(track_length);
+
+        let travel = (track_length - thumb_length).max(0.0);
+        let progress = (scroll_offset / max_offset).clamp(0.0, 1.0);
+        let thumb_start = style.track_padding + progress * travel;
+
+        Self {
+            thumb_start,
+            thumb_length,
+            track_length,
+            max_offset,
+        }
+    }
+
+    /// Returns `true` when the content overflows the viewport and a scrollbar should be shown.
+    #[must_use]
+    pub fn is_scrollable(&self) -> bool {
+        self.max_offset > 0.0 && self.thumb_length > 0.0
+    }
+
+    /// Converts a pointer drag delta along the scrollbar track into a content scroll offset delta.
+    #[must_use]
+    pub fn scroll_delta_for_drag(&self, drag_delta: f32) -> f32 {
+        let travel = (self.track_length - self.thumb_length).max(0.0);
+        if travel <= 0.0 || self.max_offset <= 0.0 {
+            return 0.0;
+        }
+        (drag_delta / travel) * self.max_offset
+    }
+}
+
+/// Auto-hide opacity state machine for an overlay scrollbar.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollbarVisibility {
+    opacity: f32,
+    idle_ms: f32,
+    hovered: bool,
+    dragging: bool,
+}
+
+impl Default for ScrollbarVisibility {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ScrollbarVisibility {
+    /// Creates a hidden overlay scrollbar visibility state.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            opacity: 0.0,
+            idle_ms: 0.0,
+            hovered: false,
+            dragging: false,
+        }
+    }
+
+    /// Returns the current opacity in `0.0..=1.0`.
+    #[must_use]
+    pub const fn opacity(&self) -> f32 {
+        self.opacity
+    }
+
+    /// Marks scroll activity, immediately showing the scrollbar and resetting the idle timer.
+    pub fn on_scroll_activity(&mut self) {
+        self.opacity = 1.0;
+        self.idle_ms = 0.0;
+    }
+
+    /// Updates pointer hover state over the scrollbar track.
+    pub fn set_hovered(&mut self, hovered: bool) {
+        self.hovered = hovered;
+        if hovered {
+            self.opacity = 1.0;
+            self.idle_ms = 0.0;
+        }
+    }
+
+    /// Updates thumb drag state.
+    pub fn set_dragging(&mut self, dragging: bool) {
+        self.dragging = dragging;
+        if dragging {
+            self.opacity = 1.0;
+            self.idle_ms = 0.0;
+        }
+    }
+
+    /// Advances the auto-hide timer by `dt_ms` milliseconds.
+    ///
+    /// Returns `true` while the opacity is actively changing and needs another frame.
+    pub fn tick(&mut self, dt_ms: f32, style: &ScrollbarStyle) -> bool {
+        if self.hovered || self.dragging {
+            self.opacity = 1.0;
+            self.idle_ms = 0.0;
+            return false;
+        }
+
+        if self.opacity <= 0.0 {
+            return false;
+        }
+
+        self.idle_ms += dt_ms.max(0.0);
+        if self.idle_ms < style.auto_hide_delay_ms {
+            return true;
+        }
+
+        let fade_elapsed = self.idle_ms - style.auto_hide_delay_ms;
+        if style.fade_duration_ms <= 0.0 || fade_elapsed >= style.fade_duration_ms {
+            self.opacity = 0.0;
+            return false;
+        }
+
+        self.opacity = (1.0 - fade_elapsed / style.fade_duration_ms).clamp(0.0, 1.0);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thumb_never_disappears_on_huge_content_or_overshoot() {
+        let style = ScrollbarStyle::default();
+        let geom = ScrollbarGeometry::compute(9_999_999.0, 600.0, 1_000_000.0, &style);
+        assert!(geom.is_scrollable());
+        assert!((geom.thumb_length - style.min_thumb_length).abs() < f32::EPSILON);
+        assert!(
+            geom.thumb_start + geom.thumb_length <= 600.0 - style.track_padding + 1e-4,
+            "thumb exceeded track bounds"
+        );
+    }
+
+    #[test]
+    fn drag_delta_maps_full_travel_to_max_offset() {
+        let style = ScrollbarStyle::default();
+        let geom = ScrollbarGeometry::compute(0.0, 500.0, 2500.0, &style);
+        let travel = geom.track_length - geom.thumb_length;
+        let scroll_delta = geom.scroll_delta_for_drag(travel);
+        assert!((scroll_delta - geom.max_offset).abs() < 1e-3);
+    }
+
+    #[test]
+    fn visibility_fades_out_after_idle_delay() {
+        let style = ScrollbarStyle::default();
+        let mut vis = ScrollbarVisibility::new();
+        vis.on_scroll_activity();
+        assert!((vis.opacity() - 1.0).abs() < f32::EPSILON);
+
+        assert!(vis.tick(style.auto_hide_delay_ms, &style));
+        assert!(vis.tick(style.fade_duration_ms / 2.0, &style));
+        assert!(vis.opacity() > 0.0 && vis.opacity() < 1.0);
+
+        assert!(!vis.tick(style.fade_duration_ms, &style));
+        assert!((vis.opacity()).abs() < f32::EPSILON);
+    }
+}

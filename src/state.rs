@@ -1,0 +1,226 @@
+//! Unified scroll state with `StickToBottom` and nested scroll chaining.
+
+use crate::physics::{ScrollPhysics, SmoothScrollConfig, WheelDelta};
+use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle, ScrollbarVisibility};
+
+/// Controls how unconsumed wheel deltas propagate to parent scroll containers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScrollChaining {
+    /// Pass unconsumed overflow deltas to parent scroll containers.
+    #[default]
+    Always,
+    /// Consume overflow deltas at the boundary without propagating to parents.
+    Contain,
+}
+
+/// Tracks whether a feed/chat/log view should stay pinned to the bottom as new items arrive.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StickToBottom {
+    enabled: bool,
+    pinned: bool,
+    threshold_px: f32,
+}
+
+impl Default for StickToBottom {
+    fn default() -> Self {
+        Self::disabled()
+    }
+}
+
+impl StickToBottom {
+    /// Creates a disabled `StickToBottom` tracker.
+    #[must_use]
+    pub const fn disabled() -> Self {
+        Self {
+            enabled: false,
+            pinned: false,
+            threshold_px: 24.0,
+        }
+    }
+
+    /// Creates an enabled `StickToBottom` tracker starting pinned at the bottom.
+    #[must_use]
+    pub const fn enabled(threshold_px: f32) -> Self {
+        Self {
+            enabled: true,
+            pinned: true,
+            threshold_px,
+        }
+    }
+
+    /// Returns `true` if the container is currently pinned to the bottom.
+    #[must_use]
+    pub const fn is_pinned(&self) -> bool {
+        self.enabled && self.pinned
+    }
+
+    /// Updates pinned state based on the user's current scroll position.
+    pub fn update_from_scroll(&mut self, offset: f32, max_offset: f32) {
+        if !self.enabled {
+            return;
+        }
+        self.pinned = (max_offset - offset) <= self.threshold_px;
+    }
+}
+
+/// High-level scroll container state combining physics, overlay scrollbar,
+/// nested scroll chaining, and optional `StickToBottom`.
+#[derive(Debug, Clone)]
+pub struct ScrollState {
+    physics: ScrollPhysics,
+    scrollbar_style: ScrollbarStyle,
+    visibility: ScrollbarVisibility,
+    chaining: ScrollChaining,
+    stick_to_bottom: StickToBottom,
+    viewport_size: f32,
+    content_size: f32,
+}
+
+impl Default for ScrollState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ScrollState {
+    /// Creates a new `ScrollState` with default physics and overlay scrollbar style.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            physics: ScrollPhysics::new(SmoothScrollConfig::default()),
+            scrollbar_style: ScrollbarStyle::default(),
+            visibility: ScrollbarVisibility::new(),
+            chaining: ScrollChaining::default(),
+            stick_to_bottom: StickToBottom::disabled(),
+            viewport_size: 0.0,
+            content_size: 0.0,
+        }
+    }
+
+    /// Configures smooth scroll physics.
+    #[must_use]
+    pub fn with_physics(mut self, config: SmoothScrollConfig) -> Self {
+        self.physics = ScrollPhysics::new(config);
+        self
+    }
+
+    /// Configures overlay scrollbar style.
+    #[must_use]
+    pub fn with_scrollbar_style(mut self, style: ScrollbarStyle) -> Self {
+        self.scrollbar_style = style;
+        self
+    }
+
+    /// Configures nested scroll chaining behavior.
+    #[must_use]
+    pub fn with_chaining(mut self, chaining: ScrollChaining) -> Self {
+        self.chaining = chaining;
+        self
+    }
+
+    /// Enables or disables `StickToBottom` behavior.
+    #[must_use]
+    pub fn with_stick_to_bottom(mut self, stick: StickToBottom) -> Self {
+        self.stick_to_bottom = stick;
+        self
+    }
+
+    /// Updates viewport and content dimensions, preserving `StickToBottom` if pinned.
+    pub fn update_bounds(&mut self, viewport_size: f32, content_size: f32) {
+        self.viewport_size = viewport_size.max(0.0);
+        self.content_size = content_size.max(0.0);
+        let max_offset = (self.content_size - self.viewport_size).max(0.0);
+        self.physics.set_max_offset(max_offset);
+
+        if self.stick_to_bottom.is_pinned() {
+            self.physics.jump_to(max_offset);
+        }
+    }
+
+    /// Handles a wheel delta and returns any unconsumed pixel delta for parent containers
+    /// according to [`ScrollChaining`].
+    pub fn on_wheel(&mut self, delta: WheelDelta) -> f32 {
+        let overflow = self.physics.apply_wheel(delta);
+        self.visibility.on_scroll_activity();
+        self.stick_to_bottom
+            .update_from_scroll(self.physics.target(), self.physics.max_offset());
+
+        match self.chaining {
+            ScrollChaining::Always => overflow,
+            ScrollChaining::Contain => 0.0,
+        }
+    }
+
+    /// Advances scroll physics and scrollbar auto-hide fade.
+    ///
+    /// Returns `true` if another animation frame is required.
+    pub fn tick(&mut self, dt_secs: f32) -> bool {
+        let animating_scroll = self.physics.step(dt_secs);
+        let animating_fade = self
+            .visibility
+            .tick(dt_secs * 1000.0, &self.scrollbar_style);
+        animating_scroll || animating_fade
+    }
+
+    /// Returns the current interpolated scroll offset.
+    #[must_use]
+    pub const fn offset(&self) -> f32 {
+        self.physics.current()
+    }
+
+    /// Returns the current overlay scrollbar opacity (`0.0..=1.0`).
+    #[must_use]
+    pub const fn scrollbar_opacity(&self) -> f32 {
+        self.visibility.opacity()
+    }
+
+    /// Computes the current overlay scrollbar geometry.
+    #[must_use]
+    pub fn scrollbar_geometry(&self) -> ScrollbarGeometry {
+        ScrollbarGeometry::compute(
+            self.physics.current(),
+            self.viewport_size,
+            self.content_size,
+            &self.scrollbar_style,
+        )
+    }
+
+    /// Returns a mutable reference to the scrollbar visibility state machine.
+    pub fn visibility_mut(&mut self) -> &mut ScrollbarVisibility {
+        &mut self.visibility
+    }
+
+    /// Returns a reference to the `StickToBottom` tracker.
+    #[must_use]
+    pub const fn stick_to_bottom(&self) -> &StickToBottom {
+        &self.stick_to_bottom
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stick_to_bottom_tracks_new_content_and_releases_on_scroll_up() {
+        let mut state = ScrollState::new().with_stick_to_bottom(StickToBottom::enabled(24.0));
+        state.update_bounds(400.0, 1000.0);
+        assert!((state.offset() - 600.0).abs() < f32::EPSILON);
+
+        // New messages arrive -> stays pinned at bottom
+        state.update_bounds(400.0, 1400.0);
+        assert!((state.offset() - 1000.0).abs() < f32::EPSILON);
+
+        // User scrolls up past threshold -> unpins
+        state.on_wheel(WheelDelta::Pixels(-120.0));
+        assert!(!state.stick_to_bottom().is_pinned());
+    }
+
+    #[test]
+    fn contain_chaining_swallows_overflow() {
+        let mut state = ScrollState::new().with_chaining(ScrollChaining::Contain);
+        state.update_bounds(400.0, 500.0);
+        let leftover = state.on_wheel(WheelDelta::Pixels(500.0));
+        assert!((leftover).abs() < f32::EPSILON);
+    }
+}

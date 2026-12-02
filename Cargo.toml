@@ -1,0 +1,33 @@
+[package]
+name = "gpui-scroll"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+authors = ["Dardo Altobelli <altobellidardo@gmail.com>"]
+description = "Batteries-included smooth scrolling, overlay scrollbars, and variable-height virtualization for GPUI."
+readme = "README.md"
+repository = "https://github.com/dardo/gpui-scroll"
+license = "MIT OR Apache-2.0"
+keywords = ["gpui", "scroll", "scrollbar", "virtual-list", "gui"]
+categories = ["gui", "rendering"]
+
+[features]
+default = ["gpui"]
+gpui = ["dep:gpui"]
+
+[dependencies]
+gpui = { version = "0.2.2", optional = true }
+
+[dev-dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
