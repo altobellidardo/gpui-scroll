@@ -38,7 +38,7 @@ Goal: Provide a drop-in GPUI container that replaces raw `overflow_y_scroll()` w
 
 ---
 
-## `v0.3` — GPUI `VirtualList` & Chat/Feed Ergonomics *(In Progress)*
+## `v0.3` — GPUI `VirtualList` & Chat/Feed Ergonomics *(Completed)*
 
 Goal: Make rendering 100,000+ variable-height items at 120fps effortless, with zero jumpiness when items measure or prepend.
 

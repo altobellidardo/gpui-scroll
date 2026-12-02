@@ -11,13 +11,13 @@
 [![MSRV](https://img.shields.io/badge/MSRV-1.85-orange.svg)](https://www.rust-lang.org)
 [![Unsafe](https://img.shields.io/badge/unsafe-forbidden-brightgreen.svg)](src/lib.rs)
 
-[Why gpui-scroll?](#why-gpui-scroll) • [Quick Start](#quick-start) • [Architecture](#architecture) • [Roadmap](ROADMAP.md) • [Contributing](CONTRIBUTING.md)
+[Why gpui-scroll?](#why-gpui-scroll) • [Quick Start](#quick-start) • [Usage Guide](docs/GUIDE.md) • [AI Agent Skill](skills/gpui-scroll/SKILL.md) • [Roadmap](ROADMAP.md) • [Contributing](CONTRIBUTING.md)
 
 </div>
 
 ---
 
-> **Status:** `v0.2.0` is live! Includes the GPUI `ScrollArea` widget (smooth scrolling, draggable overlay scrollbar with presets, edge shadows, and nested scroll chaining) plus the pure-Rust core engine. Next up: `VirtualList` in `v0.3` ([Roadmap](ROADMAP.md)).
+> **Status:** `v0.3.0` is live! Includes **`ScrollArea`** (smooth scroll, customizable overlay scrollbars, edge shadows, nested chaining) and **`VirtualList`** (100k+ variable-height rows at 120fps, auto-measurement, scroll anchoring, `StickToBottom`, and scrollbar track markers). Next up: Scroll-Driven Animations & 2D scroll in `v0.4` ([Roadmap](ROADMAP.md)).
 
 ## Why `gpui-scroll`?
 
@@ -37,10 +37,10 @@ Add `gpui-scroll` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gpui-scroll = "0.2"
+gpui-scroll = "0.3"
 ```
 
-### GPUI `ScrollArea` (Smooth Scroll + Overlay Scrollbar)
+### 1. GPUI `ScrollArea` (Smooth Scroll + Overlay Scrollbar)
 
 ```rust,ignore
 use gpui_scroll::{ScrollAreaHandle, ScrollChaining, ScrollbarTheme, scroll_area};
@@ -59,17 +59,45 @@ scroll_area("feed", &self.scroll)
     .child(my_content)
 ```
 
-Run the interactive desktop showcase:
+### 2. GPUI `VirtualList` (100,000+ Variable-Height Items + Track Markers)
+
+```rust,ignore
+use gpui_scroll::{ScrollbarMarker, ScrollbarTheme, StickToBottom, VirtualListHandle, virtual_list};
+
+let list = VirtualListHandle::new(100_000, 56.0)
+    .with_stick_to_bottom(StickToBottom::enabled(24.0));
+
+virtual_list("logs", &self.list, |ix, _window, _cx| render_row(ix))
+    .flex_1()
+    .w_full()
+    .overscan(4)
+    .scroll_shadows(true)
+    .scrollbar_theme(ScrollbarTheme::always_visible())
+    .markers(self.markers.clone())
+```
+
+Run the interactive desktop showcases:
 
 ```bash
 cargo run --example scroll_area --release
+cargo run --example virtual_list --release
+```
+
+See [docs/GUIDE.md](docs/GUIDE.md) for full recipes, theming, and troubleshooting.
+
+### Using with AI Coding Agents
+
+`gpui-scroll` ships an official LLM-first Agent Skill at [skills/gpui-scroll/SKILL.md](skills/gpui-scroll/SKILL.md) (compatible with Antigravity, Cursor, Claude Code, and Codex):
+
+```bash
+npx skills add altobellidardo/gpui-scroll
 ```
 
 ### Pure-Rust Core (Zero Dependencies / Headless / WASM)
 
 ```toml
 [dependencies]
-gpui-scroll = { version = "0.2", default-features = false }
+gpui-scroll = { version = "0.3", default-features = false }
 ```
 
 ### Example: 50,000 Variable-Height Items with `StickToBottom`

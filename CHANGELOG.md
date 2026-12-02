@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
+### Added
+- `gpui_virtual`: `VirtualList`, `VirtualListHandle`, and `ScrollbarMarker` for 100k+ variable-height items with `O(log n)` Fenwick tree indexing, automatic post-layout height measurement, scroll anchoring, `StickToBottom`, and colored scrollbar track markers.
+- `virtual_list`: `ScrollAlign` (`Start`, `Center`, `End`, `Nearest`), `VirtualMetrics::offset_for_index`, and `VirtualMetrics::set_measured_height_anchored`.
+- `physics`: Interruptible `ease_out_cubic` programmatic `scroll_to` tween (`programmatic_duration_secs`) + `apply_anchor` and `retarget` helpers.
+- `examples/virtual_list.rs`: Interactive 100,000-item variable-height GPUI showcase with track markers and live append.
+- `docs/GUIDE.md`: Practical usage cookbook and troubleshooting guide.
+- `skills/gpui-scroll/SKILL.md`: Official LLM-first Agent Skill for AI coding assistants.
+
+### Fixed
+- Schedule follow-up frame on initial layout / bounds change in `ScrollArea` so `max_offset` and edge shadows appear immediately on launch.
+- Preserve smooth `scroll_to_bottom` flight when `StickToBottom` is enabled and row heights update mid-flight.
+
 ## [0.2.1] - 2026-12-02
 
 ### Added

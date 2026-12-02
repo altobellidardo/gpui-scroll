@@ -1,0 +1,162 @@
+# `gpui-scroll` Usage Guide
+
+Practical recipes for smooth scrolling, customizable overlay scrollbars, and 100k+ variable-height virtualization in GPUI.
+
+---
+
+## 1. Choosing the Right Component
+
+| Need | Use | Why |
+| :--- | :--- | :--- |
+| Settings page, form, sidebar, document (< ~200 elements) | `ScrollArea` | Renders all children normally, clips on GPU, adds smooth wheel physics + overlay scrollbar. |
+| Chat, log viewer, feed, table (200 – 1,000,000+ rows) | `VirtualList` | Renders only visible rows + `overscan`, auto-measures variable heights in `O(log n)` Fenwick tree. |
+| Headless tests, custom renderer, or WebAssembly | Core (`default-features = false`) | Zero dependencies: `ScrollPhysics`, `ScrollbarGeometry`, `VirtualMetrics`, `ScrollState`. |
+
+---
+
+## 2. Recipe: `ScrollArea` with Smooth Scroll & Edge Shadows
+
+Store `ScrollAreaHandle` on your view struct so scroll state persists across frames:
+
+```rust
+use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div};
+use gpui_scroll::{ScrollAreaHandle, ScrollbarTheme, scroll_area};
+
+struct MyView {
+    scroll: ScrollAreaHandle,
+}
+
+impl MyView {
+    fn new() -> Self {
+        Self {
+            scroll: ScrollAreaHandle::new(),
+        }
+    }
+}
+
+impl Render for MyView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().flex().flex_col().child(
+            scroll_area("my-scroll", &self.scroll)
+                .flex_1()
+                .w_full()
+                .smooth(true)
+                .scroll_shadows(true)
+                .scrollbar_theme(ScrollbarTheme::macos())
+                .child(div().flex().flex_col().gap_2().p_4().child("Content...")),
+        )
+    }
+}
+```
+
+> **Tip:** `ScrollArea` automatically applies `.relative().overflow_hidden().min_h_0().min_w_0()`, so `.flex_1()` works inside flex columns without extra boilerplate.
+
+---
+
+## 3. Recipe: `VirtualList` with 100,000 Variable-Height Items & Markers
+
+`VirtualList` only constructs rows intersecting the viewport (plus `overscan`), and measures each rendered row's actual height automatically:
+
+```rust
+use gpui::{Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, hsla};
+use gpui_scroll::{
+    ScrollAlign, ScrollbarMarker, ScrollbarTheme, StickToBottom, VirtualListHandle, virtual_list,
+};
+
+struct LogViewer {
+    list: VirtualListHandle,
+    markers: Vec<ScrollbarMarker>,
+}
+
+impl LogViewer {
+    fn new() -> Self {
+        let list = VirtualListHandle::new(100_000, 56.0)
+            .with_stick_to_bottom(StickToBottom::enabled(24.0));
+
+        let markers = vec![
+            ScrollbarMarker::new(0.25, hsla(0.0, 0.85, 0.60, 0.90)).height(3.0),
+            ScrollbarMarker::new(0.72, hsla(0.11, 0.90, 0.58, 0.80)).height(3.0),
+        ];
+
+        Self { list, markers }
+    }
+}
+
+impl Render for LogViewer {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        virtual_list("logs", &self.list, |ix, _window, _cx| {
+            div()
+                .px_4()
+                .py_2()
+                .child(SharedString::from(format!("Log line #{ix}")))
+        })
+        .flex_1()
+        .w_full()
+        .overscan(4)
+        .scrollbar_theme(ScrollbarTheme::always_visible())
+        .markers(self.markers.clone())
+    }
+}
+```
+
+### Programmatic Navigation
+
+Inside click or keyboard handlers, call the handle method followed by `window.refresh()`:
+
+```rust
+// Smooth ease-out-cubic glide (350ms, interruptible by wheel/drag)
+self.list.scroll_to_index(50_000, ScrollAlign::Center);
+window.refresh();
+
+// Append live items (automatically stays pinned if StickToBottom is active)
+self.list.set_item_count(self.list.len() + 1);
+window.refresh();
+```
+
+---
+
+## 4. Recipe: Nested Scroll Containers
+
+Prevent an inner scrollable container from leaking wheel deltas to its parent:
+
+```rust
+use gpui_scroll::{ScrollAreaHandle, ScrollChaining, scroll_area};
+
+let inner_handle = ScrollAreaHandle::new().with_chaining(ScrollChaining::Contain);
+
+scroll_area("code-block", &inner_handle)
+    .h(gpui::px(200.0))
+    .w_full()
+    .child(code_content)
+```
+
+Use `ScrollChaining::Always` (the default) if you want overflow deltas to continue scrolling the outer container once the inner container hits its top or bottom boundary.
+
+---
+
+## 5. Customizing `ScrollbarTheme`
+
+Start from any built-in preset (`macos`, `windows`, `minimal`, `always_visible`) and override any field:
+
+```rust
+use gpui::hsla;
+use gpui_scroll::ScrollbarTheme;
+
+let custom = ScrollbarTheme::macos()
+    .thumb_color(hsla(0.60, 0.85, 0.65, 0.60))
+    .thumb_hover_color(hsla(0.60, 0.90, 0.72, 0.95))
+    .thickness(5.0, 9.0)
+    .border_radius(999.0)
+    .with_always_visible(false);
+```
+
+---
+
+## 6. Troubleshooting
+
+| Symptom | Cause | Fix |
+| :--- | :--- | :--- |
+| Panic: `this method can only be called during request_layout, prepaint, or paint` | Calling `window.request_animation_frame()` inside an event handler (`on_click`, `on_scroll_wheel`). | Call `window.refresh()` in event handlers instead. |
+| Scroll feels sluggish in development | Running `cargo run` in unoptimized debug mode. | Test smooth 120fps performance with `cargo run --release`. |
+| Scroll state resets every frame | Creating `ScrollAreaHandle::new()` inside `render()`. | Store the handle as a field on your GPUI view struct. |
+| Linux build fails on `xattr 0.2.3` (`ENOATTR`) | Upstream `gpui 0.2.2` transitive dependency issue on newer `libc`. | See `.github/workflows/ci.yml` for the 5-line `[patch.crates-io]` workaround, or use `default-features = false` for core tests. |
