@@ -11,7 +11,7 @@
 [![MSRV](https://img.shields.io/badge/MSRV-1.85-orange.svg)](https://www.rust-lang.org)
 [![Unsafe](https://img.shields.io/badge/unsafe-forbidden-brightgreen.svg)](src/lib.rs)
 
-[Features](#features) • [Why gpui-scroll?](#why-gpui-scroll) • [Quick Start](#quick-start) • [Architecture](#architecture) • [Roadmap](ROADMAP.md) • [Contributing](CONTRIBUTING.md)
+[Why gpui-scroll?](#why-gpui-scroll) • [Quick Start](#quick-start) • [Architecture](#architecture) • [Roadmap](ROADMAP.md) • [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -31,16 +31,9 @@ GPUI renders at 120fps, but shipping a polished scroll experience in real deskto
 | Variable-height virtualized lists are slow or hard to index | Fenwick-tree backed `VirtualMetrics` with `O(log n)` height updates, offset queries, and visible-range binary lifting. |
 | Nested scroll containers fight over wheel events | Configurable `ScrollChaining` (`Always` / `Contain`) that returns exact unconsumed overflow deltas. |
 
-## Features
-
-- **Smooth Scroll Physics (`physics`)** — Exponentially damped, frame-rate independent scrolling at 60/120/240Hz with `WheelDelta::Lines` and `WheelDelta::Pixels` normalization plus rubber-band resistance.
-- **Overlay Scrollbar Engine (`scrollbar`)** — Minimum thumb sizing so huge lists stay grabbable, strict track-bounds clamping, pointer drag-to-scroll conversion, and an auto-hide opacity state machine.
-- **Variable-Height Virtualization (`virtual_list`)** — `VirtualMetrics` backed by a Fenwick tree for `O(log n)` updates and `O(1)` total height across 100k+ variable-height rows.
-- **Chat & Log Ready (`state`)** — `ScrollState` unifies physics, scrollbar visibility, nested `ScrollChaining`, and `StickToBottom` with configurable bottom threshold.
-- **Zero `unsafe` Code** — `#![forbid(unsafe_code)]` enforced at the crate root.
-- **Headless-Testable Core** — Disable the default `gpui` feature (`default-features = false`) to run deterministic unit tests in milliseconds or integrate with community GPUI forks (such as `gpui-ce`).
-
 ## Quick Start
+
+> **What's in `v0.1` vs `v0.2`:** `v0.1` ships the pure-Rust scroll engine (`physics`, `scrollbar`, `virtual_list`, `state`) and GPUI delta adapters. Ready-to-drop GPUI widgets (`ScrollArea`, `VirtualList`) land in `v0.2`–`v0.3` ([Roadmap](ROADMAP.md)).
 
 Add `gpui-scroll` to your `Cargo.toml`:
 

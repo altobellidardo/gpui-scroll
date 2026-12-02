@@ -18,8 +18,6 @@ gpui = ["dep:gpui"]
 [dependencies]
 gpui = { version = "0.2.2", optional = true }
 
-[dev-dependencies]
-
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"

@@ -53,6 +53,14 @@ impl ScrollbarGeometry {
         content_size: f32,
         style: &ScrollbarStyle,
     ) -> Self {
+        if !scroll_offset.is_finite() || !viewport_size.is_finite() || !content_size.is_finite() {
+            return Self {
+                thumb_start: style.track_padding,
+                thumb_length: 0.0,
+                track_length: 0.0,
+                max_offset: 0.0,
+            };
+        }
         let track_length = (viewport_size - 2.0 * style.track_padding).max(0.0);
         let max_offset = (content_size - viewport_size).max(0.0);
 
@@ -90,7 +98,7 @@ impl ScrollbarGeometry {
     #[must_use]
     pub fn scroll_delta_for_drag(&self, drag_delta: f32) -> f32 {
         let travel = (self.track_length - self.thumb_length).max(0.0);
-        if travel <= 0.0 || self.max_offset <= 0.0 {
+        if !drag_delta.is_finite() || travel <= 0.0 || self.max_offset <= 0.0 {
             return 0.0;
         }
         (drag_delta / travel) * self.max_offset

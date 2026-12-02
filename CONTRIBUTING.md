@@ -28,6 +28,13 @@ Thank you for your interest in contributing to `gpui-scroll`!
 - Add unit tests for any new math, edge case, or state machine transition.
 - Update `CHANGELOG.md` under `[Unreleased]` for user-facing changes.
 
+### PR Review Checklist
+
+- [ ] `cargo fmt --all -- --check` passes
+- [ ] `cargo clippy --all-targets --no-default-features -- -D warnings` passes
+- [ ] `cargo test --no-default-features` passes (including edge cases like `NaN`/`0`/empty bounds)
+- [ ] No `unsafe` code introduced (`#![forbid(unsafe_code)]`)
+
 ## License
 
 By contributing, you agree that your contributions will be dual-licensed under MIT and Apache-2.0.

@@ -80,6 +80,9 @@ impl ScrollPhysics {
 
     /// Updates the maximum scroll offset and clamps both `current` and `target`.
     pub fn set_max_offset(&mut self, max_offset: f32) {
+        if !max_offset.is_finite() {
+            return;
+        }
         self.max_offset = max_offset.max(0.0);
         self.current = self.current.clamp(0.0, self.max_offset);
         self.target = self.target.clamp(0.0, self.max_offset);
@@ -87,6 +90,9 @@ impl ScrollPhysics {
 
     /// Jumps immediately to `offset` without animation.
     pub fn jump_to(&mut self, offset: f32) {
+        if !offset.is_finite() {
+            return;
+        }
         let clamped = offset.clamp(0.0, self.max_offset);
         self.current = clamped;
         self.target = clamped;
@@ -94,16 +100,20 @@ impl ScrollPhysics {
 
     /// Smoothly animates toward `offset`.
     pub fn scroll_to(&mut self, offset: f32) {
+        if !offset.is_finite() {
+            return;
+        }
         self.target = offset.clamp(0.0, self.max_offset);
     }
 
     /// Converts a [`WheelDelta`] into pixels using the current configuration.
     #[must_use]
     pub fn delta_to_pixels(&self, delta: WheelDelta) -> f32 {
-        match delta {
+        let px = match delta {
             WheelDelta::Lines(lines) => lines * self.config.line_height,
             WheelDelta::Pixels(px) => px * self.config.pixel_multiplier,
-        }
+        };
+        if px.is_finite() { px } else { 0.0 }
     }
 
     /// Applies a wheel delta and returns any unconsumed overflow delta (useful for nested scroll chaining).
@@ -119,6 +129,9 @@ impl ScrollPhysics {
     ///
     /// Returns `true` if the animation is still active and another frame should be requested.
     pub fn step(&mut self, dt_secs: f32) -> bool {
+        if !dt_secs.is_finite() {
+            return self.is_animating();
+        }
         let diff = self.target - self.current;
         if diff.abs() <= self.config.stop_epsilon {
             self.current = self.target;
@@ -155,7 +168,7 @@ impl ScrollPhysics {
 /// viewport size along the scroll axis.
 #[must_use]
 pub fn rubber_band(overscroll: f32, dimension: f32) -> f32 {
-    if dimension <= 0.0 || overscroll == 0.0 {
+    if !overscroll.is_finite() || !dimension.is_finite() || dimension <= 0.0 || overscroll == 0.0 {
         return 0.0;
     }
     let sign = overscroll.signum();
@@ -201,5 +214,19 @@ mod tests {
         assert!(small > 0.0 && small < 20.0);
         assert!(large > small && large < 500.0);
         assert!((rubber_band(-20.0, 500.0) + small).abs() < 1e-5);
+    }
+
+    #[test]
+    fn non_finite_inputs_do_not_poison_state() {
+        let mut physics = ScrollPhysics::new(SmoothScrollConfig::default());
+        physics.set_max_offset(500.0);
+        physics.jump_to(100.0);
+        physics.jump_to(f32::NAN);
+        physics.scroll_to(f32::INFINITY);
+        physics.set_max_offset(f32::NAN);
+        let overflow = physics.apply_wheel(WheelDelta::Pixels(f32::NAN));
+        assert!((overflow).abs() < f32::EPSILON);
+        assert!((physics.current() - 100.0).abs() < f32::EPSILON);
+        assert!((physics.target() - 100.0).abs() < f32::EPSILON);
     }
 }

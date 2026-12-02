@@ -56,9 +56,13 @@ impl VirtualMetrics {
 
     /// Updates the measured height of `index` in `O(log n)`.
     ///
-    /// Returns the signed height delta (`new_height - old_height`), which callers
-    /// can use to preserve scroll anchoring when items above the viewport resize.
+    /// Non-finite heights (`NaN`, `±Infinity`) are ignored. Returns the signed height delta
+    /// (`new_height - old_height`), which callers can use to preserve scroll anchoring when
+    /// items above the viewport resize.
     pub fn set_measured_height(&mut self, index: usize, height: f32) -> f32 {
+        if !height.is_finite() {
+            return 0.0;
+        }
         let Some(slot) = self.heights.get_mut(index) else {
             return 0.0;
         };
@@ -93,7 +97,7 @@ impl VirtualMetrics {
     /// Runs in `O(log n)` using binary lifting over the Fenwick tree.
     #[must_use]
     pub fn index_at_offset(&self, scroll_offset: f32) -> usize {
-        if self.heights.is_empty() || scroll_offset <= 0.0 {
+        if self.heights.is_empty() || !scroll_offset.is_finite() || scroll_offset <= 0.0 {
             return 0;
         }
         let target = f64::from(scroll_offset);
@@ -146,13 +150,12 @@ impl VirtualMetrics {
         for (i, &h) in self.heights.iter().enumerate() {
             let val = f64::from(h);
             total += val;
-            let mut idx = i + 1;
+            let idx = i + 1;
             self.fenwick[idx] += val;
             let parent = idx + (idx & idx.wrapping_neg());
             if parent <= n {
                 self.fenwick[parent] += self.fenwick[idx];
             }
-            let _ = &mut idx;
         }
         self.total_height = total;
     }
@@ -205,5 +208,14 @@ mod tests {
         let range = metrics.visible_range(500.0, 200.0, 2);
         // 500..700 covers items 10..=14; with overscan 2 -> 8..17
         assert_eq!(range, 8..17);
+    }
+
+    #[test]
+    fn non_finite_heights_and_offsets_are_ignored() {
+        let mut metrics = VirtualMetrics::new(10, 40.0);
+        assert!((metrics.set_measured_height(0, f32::NAN)).abs() < f32::EPSILON);
+        assert!((metrics.set_measured_height(1, f32::INFINITY)).abs() < f32::EPSILON);
+        assert!((metrics.total_height() - 400.0).abs() < f32::EPSILON);
+        assert_eq!(metrics.index_at_offset(f32::NAN), 0);
     }
 }
