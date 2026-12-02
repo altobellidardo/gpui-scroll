@@ -5,7 +5,7 @@
 use gpui::{
     App, AppContext, Application, Bounds, Context, InteractiveElement, IntoElement, ParentElement,
     Render, SharedString, StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions,
-    div, px, rgb, size,
+    div, hsla, px, rgb, size,
 };
 use gpui_scroll::{ScrollAreaHandle, ScrollChaining, ScrollbarTheme, scroll_area};
 
@@ -267,6 +267,8 @@ impl Render for ScrollDemo {
                     .w_full()
                     .smooth(self.smooth)
                     .scroll_shadows(true)
+                    .shadow_color(hsla(0.64, 0.27, 0.06, 0.95))
+                    .shadow_height(52.0)
                     .scrollbar_theme(theme)
                     .child(div().flex().flex_col().gap_3().p_4().pr_6().children(cards)),
             )
