@@ -44,5 +44,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libasound2-dev
+      - name: Workaround upstream gpui 0.2.2 xattr/libc ENOATTR on Linux
+        if: runner.os == 'Linux'
+        run: |
+          cargo fetch
+          XATTR_DIR=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -maxdepth 2 -type d -name "xattr-0.2.3" | head -n 1)
+          if [ -n "$XATTR_DIR" ]; then
+            cp -r "$XATTR_DIR" /tmp/xattr-patched
+            sed -i 's/::libc::ENOATTR/::libc::ENODATA/g' /tmp/xattr-patched/src/sys/mod.rs
+            printf '\n[patch.crates-io]\nxattr = { path = "/tmp/xattr-patched" }\n' >> Cargo.toml
+          fi
       - name: Cargo check (default features)
         run: cargo check --all-targets
