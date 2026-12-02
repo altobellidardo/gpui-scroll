@@ -232,14 +232,17 @@ impl VirtualListHandle {
     }
 
     /// Smoothly scrolls to `index` using `align`.
+    ///
+    /// For very long jumps (> 3 viewports), skips the intermediate offscreen distance
+    /// and smoothly glides the final approach so arrival is fast and crisp.
     pub fn scroll_to_index(&self, index: usize, align: ScrollAlign) {
         let mut inner = self.inner.borrow_mut();
         let vh = inner
             .viewport_bounds
-            .map_or(0.0, |b| f32::from(b.size.height).max(0.0));
+            .map_or(600.0, |b| f32::from(b.size.height).max(1.0));
         let current = inner.state.offset();
         let target = inner.metrics.offset_for_index(index, current, vh, align);
-        inner.state.scroll_to(target);
+        glide_to(&mut inner.state, target, vh);
         inner.last_tick = Some(Instant::now());
     }
 
@@ -257,15 +260,21 @@ impl VirtualListHandle {
     /// Smoothly scrolls to the top (`0.0`).
     pub fn scroll_to_top(&self) {
         let mut inner = self.inner.borrow_mut();
-        inner.state.scroll_to(0.0);
+        let vh = inner
+            .viewport_bounds
+            .map_or(600.0, |b| f32::from(b.size.height).max(1.0));
+        glide_to(&mut inner.state, 0.0, vh);
         inner.last_tick = Some(Instant::now());
     }
 
     /// Smoothly scrolls to the bottom (`max_offset`).
     pub fn scroll_to_bottom(&self) {
         let mut inner = self.inner.borrow_mut();
+        let vh = inner
+            .viewport_bounds
+            .map_or(600.0, |b| f32::from(b.size.height).max(1.0));
         let max = inner.state.scrollbar_geometry().max_offset;
-        inner.state.scroll_to(max);
+        glide_to(&mut inner.state, max, vh);
         inner.last_tick = Some(Instant::now());
     }
 
@@ -575,6 +584,16 @@ impl RenderOnce for VirtualList {
 
         wrapper
     }
+}
+
+fn glide_to(state: &mut ScrollState, target: f32, viewport_h: f32) {
+    let current = state.offset();
+    let dist = target - current;
+    let max_glide = (viewport_h * 1.5).max(300.0);
+    if dist.abs() > max_glide * 2.0 {
+        state.jump_to(target - dist.signum() * max_glide);
+    }
+    state.scroll_to(target);
 }
 
 fn build_viewport_probe(handle: &VirtualListHandle) -> impl IntoElement {

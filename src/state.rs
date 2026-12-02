@@ -130,14 +130,16 @@ impl ScrollState {
         self
     }
 
-    /// Updates viewport and content dimensions, preserving `StickToBottom` if pinned.
+    /// Updates viewport and content dimensions, preserving `StickToBottom` if pinned
+    /// and bounds actually changed.
     pub fn update_bounds(&mut self, viewport_size: f32, content_size: f32) {
+        let prev_max = (self.content_size - self.viewport_size).max(0.0);
         self.viewport_size = viewport_size.max(0.0);
         self.content_size = content_size.max(0.0);
         let max_offset = (self.content_size - self.viewport_size).max(0.0);
         self.physics.set_max_offset(max_offset);
 
-        if self.stick_to_bottom.is_pinned() {
+        if self.stick_to_bottom.is_pinned() && (max_offset - prev_max).abs() > 0.5 {
             self.physics.jump_to(max_offset);
         }
     }
