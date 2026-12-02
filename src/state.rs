@@ -13,6 +13,60 @@ pub enum ScrollChaining {
     Contain,
 }
 
+/// Optional gesture scroll-latching controller.
+///
+/// Keeps continuous wheel bursts locked to the starting scroll container until
+/// either `timeout_ms` elapses without wheel input or the pointer moves intentionally
+/// to another container (macOS/Safari-style nested scroll ergonomics).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollLatching {
+    active_container: Option<u64>,
+    last_event_ms: f64,
+    timeout_ms: f64,
+}
+
+impl Default for ScrollLatching {
+    fn default() -> Self {
+        Self::new(200.0)
+    }
+}
+
+impl ScrollLatching {
+    /// Creates a new scroll-latching tracker with the given idle timeout in milliseconds.
+    #[must_use]
+    pub const fn new(timeout_ms: f64) -> Self {
+        Self {
+            active_container: None,
+            last_event_ms: 0.0,
+            timeout_ms,
+        }
+    }
+
+    /// Returns `true` if `container_id` is allowed to claim the wheel event at `now_ms`.
+    ///
+    /// If another container is currently latched within `timeout_ms`, returns `false`
+    /// so the gesture continues scrolling the latched container instead of getting trapped.
+    pub fn should_handle(&mut self, container_id: u64, now_ms: f64) -> bool {
+        if !now_ms.is_finite() {
+            return true;
+        }
+        let expired = (now_ms - self.last_event_ms) > self.timeout_ms.max(0.0);
+        if expired || self.active_container.is_none() || self.active_container == Some(container_id)
+        {
+            self.active_container = Some(container_id);
+            self.last_event_ms = now_ms;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Releases the latch immediately (call on intentional pointer movement).
+    pub fn release(&mut self) {
+        self.active_container = None;
+    }
+}
+
 /// Tracks whether a feed/chat/log view should stay pinned to the bottom as new items arrive.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StickToBottom {
@@ -381,5 +435,21 @@ mod tests {
         assert!(!tracker.check_start(0.0, 2600.0, 100.0));
         assert!(!tracker.check_start(300.0, 2600.0, 100.0));
         assert!(tracker.check_start(50.0, 2600.0, 100.0));
+    }
+
+    #[test]
+    fn scroll_latching_locks_during_burst_and_releases_on_timeout_or_move() {
+        let mut latch = ScrollLatching::new(200.0);
+        // Outer container (1) starts scrolling at t=1000ms
+        assert!(latch.should_handle(1, 1000.0));
+        // Nested container (2) passes under cursor 50ms later -> blocked!
+        assert!(!latch.should_handle(2, 1050.0));
+        // Outer container (1) continues smoothly
+        assert!(latch.should_handle(1, 1080.0));
+        // After 250ms pause -> nested container (2) can claim
+        assert!(latch.should_handle(2, 1350.0));
+        // Intentional pointer move releases immediately
+        latch.release();
+        assert!(latch.should_handle(1, 1360.0));
     }
 }

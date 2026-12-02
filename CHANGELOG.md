@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
+### Added
+- `gpui_virtual`: Sticky section headers (`.sticky_headers(...)`) with smooth push-up transitions, CSS-like scroll snap points (`.snap(ScrollSnap::Start | Center | End)`), floating thumb drag badge (`.drag_badge(|ix| ...)`), and keyboard scrolling via `.focus_handle(...)`.
+- `gpui_ext`: Horizontal and 2D scrolling (`ScrollAxis::Vertical | Horizontal | Both`) with dual overlay scrollbars, automatic `Shift + Wheel` horizontal scrolling, and keyboard scrolling via `.focus_handle(...)`.
+- `virtual_list`: `ScrollSnap`, `StickyHeaderLayout`, `VirtualMetrics::snap_offset`, and `VirtualMetrics::active_sticky_header`.
+- `state`: Optional gesture `ScrollLatching` controller for macOS/Safari-style nested scroll ergonomics.
+
 ## [0.3.1] - 2026-12-02
 
 ### Added

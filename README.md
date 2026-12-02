@@ -17,7 +17,7 @@
 
 ---
 
-> **Status:** `v0.3.0` is live! Includes **`ScrollArea`** (smooth scroll, customizable overlay scrollbars, edge shadows, nested chaining) and **`VirtualList`** (100k+ variable-height rows at 120fps, auto-measurement, scroll anchoring, `StickToBottom`, and scrollbar track markers). Next up: Scroll-Driven Animations & 2D scroll in `v0.4` ([Roadmap](ROADMAP.md)).
+> **Status:** `v0.4.0` is live! Includes **`ScrollArea`** (vertical, horizontal & 2D scroll with `Shift + Wheel`, keyboard navigation, customizable overlay scrollbars, edge shadows), **`VirtualList`** (100k+ variable-height rows, sticky section headers, scroll snap, drag badges, track markers, infinite scroll), and **`timeline`** (zero-dependency Scroll-Driven Animations). See [Roadmap](ROADMAP.md) for `v0.5` & `v1.0`.
 
 ## Why `gpui-scroll`?
 
@@ -37,7 +37,7 @@ Add `gpui-scroll` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gpui-scroll = "0.3"
+gpui-scroll = "0.4"
 ```
 
 ### 1. GPUI `ScrollArea` (Smooth Scroll + Overlay Scrollbar)

@@ -270,7 +270,8 @@ impl Render for VirtualDemo {
                 .shadow_color(canvas_shadow())
                 .shadow_height(52.0)
                 .scrollbar_theme(theme)
-                .markers(self.markers.clone()),
+                .markers(self.markers.clone())
+                .drag_badge(|ix| SharedString::from(format!("Event #{ix:06}"))),
             )
     }
 }

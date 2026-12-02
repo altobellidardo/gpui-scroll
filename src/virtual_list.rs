@@ -16,6 +16,27 @@ pub enum ScrollAlign {
     Nearest,
 }
 
+/// CSS-like scroll snap alignment for virtualized lists and carousels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollSnap {
+    /// Snap the nearest item's top edge to the viewport start.
+    Start,
+    /// Snap the nearest item's center to the viewport center.
+    Center,
+    /// Snap the nearest item's bottom edge to the viewport end.
+    End,
+}
+
+/// Computed layout for the active sticky section header in a [`VirtualMetrics`] list.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StickyHeaderLayout {
+    /// Item index of the active sticky header.
+    pub index: usize,
+    /// Vertical offset (in pixels, `<= 0.0`) relative to the viewport top.
+    /// Becomes negative as the next sticky header pushes this one upward.
+    pub top_offset: f32,
+}
+
 /// Tracks estimated and measured item heights for a virtualized list.
 ///
 /// Supports `O(log n)` height updates, `O(log n)` offset queries, and `O(log n)`
@@ -210,6 +231,80 @@ impl VirtualMetrics {
         raw.clamp(0.0, max_offset)
     }
 
+    /// Computes the nearest snapped scroll offset for `scroll_offset` using [`ScrollSnap`].
+    #[must_use]
+    pub fn snap_offset(&self, scroll_offset: f32, viewport_height: f32, snap: ScrollSnap) -> f32 {
+        if self.heights.is_empty() || !scroll_offset.is_finite() || !viewport_height.is_finite() {
+            return 0.0;
+        }
+        let vh = viewport_height.max(0.0);
+        let probe = match snap {
+            ScrollSnap::Start => scroll_offset,
+            ScrollSnap::Center => scroll_offset + vh * 0.5,
+            ScrollSnap::End => scroll_offset + vh,
+        };
+        let ix = self.index_at_offset(probe);
+        let align = match snap {
+            ScrollSnap::Start => ScrollAlign::Start,
+            ScrollSnap::Center => ScrollAlign::Center,
+            ScrollSnap::End => ScrollAlign::End,
+        };
+        // Pick between `ix` and `ix + 1` (whichever snap target is closer to `scroll_offset`).
+        let cand_a = self.offset_for_index(ix, scroll_offset, vh, align);
+        if ix + 1 < self.heights.len() {
+            let cand_b = self.offset_for_index(ix + 1, scroll_offset, vh, align);
+            if (cand_b - scroll_offset).abs() < (cand_a - scroll_offset).abs() {
+                return cand_b;
+            }
+        }
+        cand_a
+    }
+
+    /// Computes the active sticky section header and its push-up offset for `scroll_offset`.
+    ///
+    /// `sticky_indices` must be sorted in ascending order. Returns `None` if no sticky
+    /// header has scrolled to or past the top of the viewport yet.
+    #[must_use]
+    pub fn active_sticky_header(
+        &self,
+        scroll_offset: f32,
+        sticky_indices: &[usize],
+    ) -> Option<StickyHeaderLayout> {
+        if self.heights.is_empty() || sticky_indices.is_empty() || !scroll_offset.is_finite() {
+            return None;
+        }
+        let scroll = scroll_offset.max(0.0);
+
+        // Find the last sticky header whose top <= scroll.
+        let mut active_pos = None;
+        for (pos, &ix) in sticky_indices.iter().enumerate() {
+            if ix < self.heights.len() && self.item_offset(ix) <= scroll {
+                active_pos = Some(pos);
+            } else {
+                break;
+            }
+        }
+
+        let pos = active_pos?;
+        let active_ix = sticky_indices[pos];
+        let active_h = self.heights[active_ix];
+
+        let mut top_offset = 0.0_f32;
+        if let Some(&next_ix) = sticky_indices.get(pos + 1)
+            && next_ix < self.heights.len()
+        {
+            let next_top_in_viewport = self.item_offset(next_ix) - scroll;
+            if next_top_in_viewport < active_h {
+                top_offset = (next_top_in_viewport - active_h).min(0.0);
+            }
+        }
+
+        Some(StickyHeaderLayout {
+            index: active_ix,
+            top_offset,
+        })
+    }
+
     fn rebuild_fenwick(&mut self) {
         self.fenwick.fill(0.0);
         let n = self.heights.len();
@@ -308,5 +403,30 @@ mod tests {
         // Item 20 (top=1030) is below scroll_offset=500 -> anchoring returns 0.0
         let below = metrics.set_measured_height_anchored(20, 120.0, 500.0);
         assert!(below.abs() < 1e-3);
+    }
+
+    #[test]
+    fn snap_offset_and_sticky_header_push_up_work() {
+        let metrics = VirtualMetrics::new(50, 100.0);
+        // Nearest start snap for 160px -> item 2 (200px)
+        assert!((metrics.snap_offset(160.0, 300.0, ScrollSnap::Start) - 200.0).abs() < 1e-3);
+        // Nearest start snap for 140px -> item 1 (100px)
+        assert!((metrics.snap_offset(140.0, 300.0, ScrollSnap::Start) - 100.0).abs() < 1e-3);
+
+        let stickies = [0usize, 10, 20];
+        // At scroll=500 -> header 0 pinned at top_offset=0
+        let s1 = metrics.active_sticky_header(500.0, &stickies).unwrap();
+        assert_eq!(s1.index, 0);
+        assert!(s1.top_offset.abs() < 1e-3);
+
+        // At scroll=960 -> next header (10 at y=1000) is 40px from top, pushing header 0 (h=100) to -60px
+        let s2 = metrics.active_sticky_header(960.0, &stickies).unwrap();
+        assert_eq!(s2.index, 0);
+        assert!((s2.top_offset - (-60.0)).abs() < 1e-3);
+
+        // At scroll=1000 -> header 10 takes over at top_offset=0
+        let s3 = metrics.active_sticky_header(1000.0, &stickies).unwrap();
+        assert_eq!(s3.index, 10);
+        assert!(s3.top_offset.abs() < 1e-3);
     }
 }

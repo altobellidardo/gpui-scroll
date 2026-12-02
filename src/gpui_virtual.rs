@@ -8,17 +8,17 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Pixels, RenderOnce, StatefulInteractiveElement, StyleRefinement, Styled, Window,
-    canvas, div, hsla, px,
+    AnyElement, App, Bounds, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
+    MouseButton, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window, canvas, div, hsla, px, rgb,
 };
 
 use crate::gpui_ext::{ScrollbarTheme, build_edge_shadow, from_gpui_scroll_delta_y};
-use crate::physics::SmoothScrollConfig;
+use crate::physics::{SmoothScrollConfig, WheelDelta};
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle};
 use crate::state::{EdgeThresholdTracker, ScrollChaining, ScrollState, StickToBottom};
 use crate::timeline::{ScrollTimeline, ViewTimeline};
-use crate::virtual_list::{ScrollAlign, VirtualMetrics};
+use crate::virtual_list::{ScrollAlign, ScrollSnap, StickyHeaderLayout, VirtualMetrics};
 
 /// A colored indicator painted directly on the overlay scrollbar track.
 ///
@@ -346,6 +346,7 @@ impl VirtualListHandle {
 
         let offset = inner.state.offset();
         let visible = inner.metrics.visible_range(offset, vh, overscan);
+        let top_index = inner.metrics.index_at_offset(offset);
         let item_offsets: Vec<(usize, f32)> = visible
             .clone()
             .map(|ix| (ix, (inner.metrics.item_offset(ix) - offset).round()))
@@ -353,6 +354,9 @@ impl VirtualListHandle {
 
         VirtualSnapshot {
             offset,
+            viewport_h: vh,
+            top_index,
+            still_animating_scroll,
             geom: inner.state.scrollbar_geometry(),
             opacity: inner.state.scrollbar_opacity(),
             hover_progress: inner.hover_progress,
@@ -365,6 +369,9 @@ impl VirtualListHandle {
 
 struct VirtualSnapshot {
     offset: f32,
+    viewport_h: f32,
+    top_index: usize,
+    still_animating_scroll: bool,
     geom: ScrollbarGeometry,
     opacity: f32,
     hover_progress: f32,
@@ -375,6 +382,7 @@ struct VirtualSnapshot {
 
 type RenderItemFn = Box<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
 type EdgeCallback = Box<dyn FnOnce(&mut Window, &mut App)>;
+type DragBadgeFn = Box<dyn Fn(usize) -> SharedString>;
 
 /// Convenience constructor for [`VirtualList`].
 #[must_use]
@@ -408,6 +416,10 @@ pub struct VirtualList {
     shadow_height: f32,
     theme: ScrollbarTheme,
     markers: Vec<ScrollbarMarker>,
+    sticky_headers: Vec<usize>,
+    snap: Option<ScrollSnap>,
+    drag_badge: Option<DragBadgeFn>,
+    focus_handle: Option<FocusHandle>,
     on_reach_start: Option<(f32, EdgeCallback)>,
     on_reach_end: Option<(f32, EdgeCallback)>,
     chaining: Option<ScrollChaining>,
@@ -436,6 +448,10 @@ impl VirtualList {
             shadow_height: 32.0,
             theme: ScrollbarTheme::default(),
             markers: Vec::new(),
+            sticky_headers: Vec::new(),
+            snap: None,
+            drag_badge: None,
+            focus_handle: None,
             on_reach_start: None,
             on_reach_end: None,
             chaining: None,
@@ -475,6 +491,39 @@ impl VirtualList {
     #[must_use]
     pub fn markers(mut self, markers: Vec<ScrollbarMarker>) -> Self {
         self.markers = markers;
+        self
+    }
+
+    /// Declares sorted item indices that act as sticky section headers pinned to the
+    /// top of the viewport and smoothly pushed up by subsequent headers.
+    #[must_use]
+    pub fn sticky_headers(mut self, mut indices: Vec<usize>) -> Self {
+        indices.sort_unstable();
+        indices.dedup();
+        self.sticky_headers = indices;
+        self
+    }
+
+    /// Enables CSS-like scroll snap alignment when scrolling settles.
+    #[must_use]
+    pub const fn snap(mut self, snap: ScrollSnap) -> Self {
+        self.snap = Some(snap);
+        self
+    }
+
+    /// Displays a floating pill badge beside the scrollbar thumb while dragging,
+    /// formatted from the current top visible item index.
+    #[must_use]
+    pub fn drag_badge(mut self, format: impl Fn(usize) -> SharedString + 'static) -> Self {
+        self.drag_badge = Some(Box::new(format));
+        self
+    }
+
+    /// Attaches a GPUI [`FocusHandle`] enabling keyboard scrolling
+    /// (`ArrowUp`, `ArrowDown`, `PageUp`, `PageDown`, `Home`, `End`, `Space`).
+    #[must_use]
+    pub fn focus_handle(mut self, focus: FocusHandle) -> Self {
+        self.focus_handle = Some(focus);
         self
     }
 
@@ -555,6 +604,7 @@ impl RenderOnce for VirtualList {
         let smooth = self.smooth;
         let track_id = (self.id.clone(), "vtrack");
 
+        apply_snap_if_settled(&self.handle, &snap, self.snap, window);
         dispatch_edge_callbacks(
             &self.handle,
             &snap,
@@ -563,24 +613,19 @@ impl RenderOnce for VirtualList {
             window,
         );
 
+        let sticky = resolve_sticky_header(&self.handle, &snap, &self.sticky_headers);
         let viewport_probe = build_viewport_probe(&self.handle);
-        let rendered_rows: Vec<AnyElement> = snap
-            .item_offsets
-            .iter()
-            .map(|&(ix, top)| {
-                let row_probe = build_row_probe(&self.handle, ix);
-                let content = (self.render_item)(ix, window, cx);
-                div()
-                    .absolute()
-                    .top(px(top))
-                    .left_0()
-                    .right_0()
-                    .child(div().relative().w_full().child(row_probe).child(content))
-                    .into_any_element()
-            })
-            .collect();
+        let (rendered_rows, sticky_element) = render_virtual_rows(
+            &self.handle,
+            &snap.item_offsets,
+            sticky,
+            self.render_item.as_ref(),
+            window,
+            cx,
+        );
 
         let wheel_handle = self.handle.clone();
+        let key_handle = self.handle.clone();
         let move_handle = self.handle.clone();
         let up_handle = self.handle.clone();
         let up_out_handle = self.handle.clone();
@@ -592,19 +637,23 @@ impl RenderOnce for VirtualList {
             .relative()
             .overflow_hidden()
             .min_h_0()
-            .min_w_0()
+            .min_w_0();
+
+        if let Some(focus) = self.focus_handle {
+            wrapper = wrapper
+                .track_focus(&focus)
+                .on_key_down(move |event, window, cx| {
+                    if handle_virtual_key(&key_handle, event.keystroke.key.as_str(), window) {
+                        cx.stop_propagation();
+                    }
+                });
+        }
+
+        let mut wrapper = wrapper
             .on_scroll_wheel(move |event, window, cx| {
-                let delta = from_gpui_scroll_delta_y(event.delta);
-                let mut inner = wheel_handle.inner.borrow_mut();
-                let leftover = inner.state.on_wheel(delta);
-                if !smooth {
-                    inner.state.settle_scroll();
-                }
-                inner.last_tick = Some(Instant::now());
-                if leftover.abs() < f32::EPSILON {
+                if handle_virtual_wheel(&wheel_handle, smooth, event, window) {
                     cx.stop_propagation();
                 }
-                window.refresh();
             })
             .on_mouse_move(move |event, window, _cx| {
                 handle_vdrag_move(&move_handle, f32::from(event.position.y), window);
@@ -618,32 +667,184 @@ impl RenderOnce for VirtualList {
             .child(viewport_probe)
             .children(rendered_rows);
 
+        if let Some(sticky_el) = sticky_element {
+            wrapper = wrapper.child(sticky_el);
+        }
+
         if self.scroll_shadows && snap.geom.is_scrollable() {
-            let dist_bottom = self.handle.distance_from_bottom();
-            let h = self.shadow_height.max(1.0);
-            if snap.offset > 0.5 {
-                let top_alpha = (snap.offset / h).clamp(0.0, 1.0);
-                wrapper = wrapper.child(build_edge_shadow(true, h, self.shadow_color, top_alpha));
-            }
-            if dist_bottom > 0.5 {
-                let bottom_alpha = (dist_bottom / h).clamp(0.0, 1.0);
-                wrapper =
-                    wrapper.child(build_edge_shadow(false, h, self.shadow_color, bottom_alpha));
-            }
+            wrapper = attach_virtual_shadows(
+                wrapper,
+                &self.handle,
+                snap.offset,
+                self.shadow_height,
+                self.shadow_color,
+            );
         }
 
         if self.overlay_scrollbar && snap.geom.is_scrollable() {
+            let badge_text = if snap.dragging {
+                self.drag_badge.as_ref().map(|f| f(snap.top_index))
+            } else {
+                None
+            };
             wrapper = wrapper.child(build_virtual_scrollbar(
                 track_id,
                 &self.handle,
                 &snap,
                 self.theme,
                 &self.markers,
+                badge_text,
             ));
         }
 
         wrapper
     }
+}
+
+fn render_virtual_rows(
+    handle: &VirtualListHandle,
+    item_offsets: &[(usize, f32)],
+    sticky: Option<crate::virtual_list::StickyHeaderLayout>,
+    render_item: &dyn Fn(usize, &mut Window, &mut App) -> AnyElement,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Vec<AnyElement>, Option<gpui::Div>) {
+    let rows = item_offsets
+        .iter()
+        .filter(|&&(ix, _)| sticky.is_none_or(|s| s.index != ix))
+        .map(|&(ix, top)| {
+            let row_probe = build_row_probe(handle, ix);
+            let content = render_item(ix, window, cx);
+            div()
+                .absolute()
+                .top(px(top))
+                .left_0()
+                .right_0()
+                .child(div().relative().w_full().child(row_probe).child(content))
+                .into_any_element()
+        })
+        .collect();
+
+    let sticky_el = sticky.map(|s| {
+        let content = render_item(s.index, window, cx);
+        div()
+            .absolute()
+            .top(px(s.top_offset.round()))
+            .left_0()
+            .right_0()
+            .child(content)
+    });
+
+    (rows, sticky_el)
+}
+
+fn handle_virtual_wheel(
+    handle: &VirtualListHandle,
+    smooth: bool,
+    event: &gpui::ScrollWheelEvent,
+    window: &mut Window,
+) -> bool {
+    let delta = from_gpui_scroll_delta_y(event.delta);
+    let mut inner = handle.inner.borrow_mut();
+    let leftover = inner.state.on_wheel(delta);
+    if !smooth {
+        inner.state.settle_scroll();
+    }
+    inner.last_tick = Some(Instant::now());
+    window.refresh();
+    leftover.abs() < f32::EPSILON
+}
+
+fn attach_virtual_shadows(
+    mut wrapper: gpui::Stateful<gpui::Div>,
+    handle: &VirtualListHandle,
+    offset: f32,
+    shadow_height: f32,
+    shadow_color: Hsla,
+) -> gpui::Stateful<gpui::Div> {
+    let dist_bottom = handle.distance_from_bottom();
+    let h = shadow_height.max(1.0);
+    if offset > 0.5 {
+        let top_alpha = (offset / h).clamp(0.0, 1.0);
+        wrapper = wrapper.child(build_edge_shadow(true, h, shadow_color, top_alpha));
+    }
+    if dist_bottom > 0.5 {
+        let bottom_alpha = (dist_bottom / h).clamp(0.0, 1.0);
+        wrapper = wrapper.child(build_edge_shadow(false, h, shadow_color, bottom_alpha));
+    }
+    wrapper
+}
+
+fn apply_snap_if_settled(
+    handle: &VirtualListHandle,
+    snap: &VirtualSnapshot,
+    scroll_snap: Option<ScrollSnap>,
+    window: &mut Window,
+) {
+    if let Some(mode) = scroll_snap
+        && !snap.still_animating_scroll
+        && !snap.dragging
+        && snap.geom.is_scrollable()
+    {
+        let snapped = handle
+            .inner
+            .borrow()
+            .metrics
+            .snap_offset(snap.offset, snap.viewport_h, mode);
+        if (snapped - snap.offset).abs() > 1.0 {
+            handle.inner.borrow_mut().state.scroll_to(snapped);
+            window.request_animation_frame();
+        }
+    }
+}
+
+fn resolve_sticky_header(
+    handle: &VirtualListHandle,
+    snap: &VirtualSnapshot,
+    sticky_headers: &[usize],
+) -> Option<StickyHeaderLayout> {
+    if sticky_headers.is_empty() {
+        return None;
+    }
+    handle
+        .inner
+        .borrow()
+        .metrics
+        .active_sticky_header(snap.offset, sticky_headers)
+}
+
+fn handle_virtual_key(handle: &VirtualListHandle, key: &str, window: &mut Window) -> bool {
+    let mut inner = handle.inner.borrow_mut();
+    let vh = inner
+        .viewport_bounds
+        .map_or(600.0, |b| f32::from(b.size.height).max(1.0));
+    match key {
+        "up" => {
+            inner.state.on_wheel(WheelDelta::Lines(-1.0));
+        }
+        "down" => {
+            inner.state.on_wheel(WheelDelta::Lines(1.0));
+        }
+        "pageup" => {
+            let target = inner.state.offset() - vh * 0.85;
+            inner.state.scroll_to(target);
+        }
+        "pagedown" | "space" => {
+            let target = inner.state.offset() + vh * 0.85;
+            inner.state.scroll_to(target);
+        }
+        "home" => {
+            inner.state.scroll_to(0.0);
+        }
+        "end" => {
+            let max = inner.state.scrollbar_geometry().max_offset;
+            inner.state.scroll_to(max);
+        }
+        _ => return false,
+    }
+    inner.last_tick = Some(Instant::now());
+    window.refresh();
+    true
 }
 
 fn dispatch_edge_callbacks(
@@ -759,6 +960,7 @@ fn build_virtual_scrollbar(
     snap: &VirtualSnapshot,
     theme: ScrollbarTheme,
     markers: &[ScrollbarMarker],
+    badge_text: Option<SharedString>,
 ) -> impl IntoElement {
     let effective_opacity = if theme.always_visible {
         1.0
@@ -847,6 +1049,7 @@ fn build_virtual_scrollbar(
             window.refresh();
         })
         .children(marker_elements)
+        .children(badge_text.map(|label| build_drag_badge(label, snap.geom, track_h, theme)))
         .child(
             div()
                 .absolute()
@@ -857,4 +1060,28 @@ fn build_virtual_scrollbar(
                 .rounded(px(theme.border_radius))
                 .bg(thumb_color),
         )
+}
+
+fn build_drag_badge(
+    label: SharedString,
+    geom: ScrollbarGeometry,
+    track_h: f32,
+    theme: ScrollbarTheme,
+) -> impl IntoElement {
+    let badge_y =
+        (geom.thumb_start + geom.thumb_length * 0.5 - 12.0).clamp(4.0, (track_h - 28.0).max(4.0));
+    div()
+        .absolute()
+        .top(px(badge_y))
+        .right(px(theme.track_hit_width + 6.0))
+        .px_2p5()
+        .py_0p5()
+        .rounded_md()
+        .bg(rgb(0x18_1c_28))
+        .border_1()
+        .border_color(rgb(0x2e_36_4d))
+        .text_xs()
+        .text_color(rgb(0xf4_f6_fb))
+        .whitespace_nowrap()
+        .child(label)
 }

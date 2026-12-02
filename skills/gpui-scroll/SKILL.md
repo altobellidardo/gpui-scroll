@@ -4,7 +4,7 @@ description: "Trigger: gpui-scroll, ScrollArea, VirtualList, GPUI scrollbar, smo
 license: MIT OR Apache-2.0
 metadata:
   author: altobellidardo
-  version: "0.3.1"
+  version: "0.4.0"
 ---
 
 ## Activation Contract
