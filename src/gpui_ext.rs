@@ -495,7 +495,7 @@ impl RenderOnce for ScrollArea {
                 if leftover.abs() < f32::EPSILON {
                     cx.stop_propagation();
                 }
-                window.request_animation_frame();
+                window.refresh();
             })
             .children(self.children);
 
@@ -516,7 +516,7 @@ impl RenderOnce for ScrollArea {
                 let current_x = inner.gpui_handle.offset().x;
                 let y = inner.state.offset();
                 inner.gpui_handle.set_offset(point(current_x, px(-y)));
-                window.request_animation_frame();
+                window.refresh();
             })
             .on_mouse_up(MouseButton::Left, move |_event, window, _cx| {
                 let mut inner = up_handle.inner.borrow_mut();
@@ -524,7 +524,7 @@ impl RenderOnce for ScrollArea {
                     inner.dragging = false;
                     inner.state.visibility_mut().set_dragging(false);
                     inner.last_tick = Some(Instant::now());
-                    window.request_animation_frame();
+                    window.refresh();
                 }
             })
             .on_mouse_up_out(MouseButton::Left, move |_event, window, _cx| {
@@ -533,7 +533,7 @@ impl RenderOnce for ScrollArea {
                     inner.dragging = false;
                     inner.state.visibility_mut().set_dragging(false);
                     inner.last_tick = Some(Instant::now());
-                    window.request_animation_frame();
+                    window.refresh();
                 }
             })
             .child(inner_viewport);
@@ -608,7 +608,7 @@ fn build_scrollbar_track(
             inner.hovered = *is_hovered;
             inner.state.visibility_mut().set_hovered(*is_hovered);
             inner.last_tick = Some(Instant::now());
-            window.request_animation_frame();
+            window.refresh();
         })
         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
             cx.stop_propagation();
@@ -635,7 +635,7 @@ fn build_scrollbar_track(
             inner.drag_start_y = f32::from(event.position.y);
             inner.drag_start_offset = inner.state.offset();
             inner.state.visibility_mut().set_dragging(true);
-            window.request_animation_frame();
+            window.refresh();
         })
         .child(
             div()

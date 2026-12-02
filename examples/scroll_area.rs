@@ -159,7 +159,7 @@ impl ScrollDemo {
                         false,
                         |this, window, _| {
                             this.main_scroll.scroll_to_top();
-                            window.request_animation_frame();
+                            window.refresh();
                         },
                         cx,
                     ))
@@ -169,7 +169,7 @@ impl ScrollDemo {
                         false,
                         |this, window, _| {
                             this.main_scroll.scroll_to_bottom();
-                            window.request_animation_frame();
+                            window.refresh();
                         },
                         cx,
                     )),
