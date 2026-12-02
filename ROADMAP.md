@@ -1,0 +1,87 @@
+# `gpui-scroll` Roadmap
+
+This roadmap outlines the path from the initial core engine (`v0.1`) to a production-ready, `1.0` scroll and virtualization toolkit for GPUI.
+
+Milestones are focused and incremental so every release is usable, well-tested, and verifiable.
+
+---
+
+## `v0.1` — Core Engine & Open-Source Foundation *(Completed)*
+
+Goal: Ship a rock-solid, zero-`unsafe`, headless-testable Rust core covering the hardest math and state problems behind smooth scrolling.
+
+- [x] `physics`: Frame-rate independent smooth scroll integrator (`ScrollPhysics`)
+- [x] `physics`: `WheelDelta::Lines` / `WheelDelta::Pixels` normalization and `rubber_band` overscroll math
+- [x] `scrollbar`: `ScrollbarGeometry` with `min_thumb_length` clamping and drag-to-offset conversion
+- [x] `scrollbar`: `ScrollbarVisibility` auto-hide opacity state machine (hover, drag, idle delay, fade-out)
+- [x] `virtual_list`: Fenwick-tree backed `VirtualMetrics` (`O(log n)` height updates, prefix sums, and binary lifting)
+- [x] `state`: Unified `ScrollState` with `StickToBottom` and nested `ScrollChaining` (`Always` / `Contain`)
+- [x] `gpui_ext`: Initial `gpui::ScrollDelta` adapter under optional `gpui` feature
+- [x] CI pipeline (`fmt`, `clippy::pedantic`, core tests, cross-platform GPUI check) & dual MIT/Apache-2.0 licensing
+
+---
+
+## `v0.2` — GPUI `ScrollArea` & Draggable Overlay Scrollbar *(Next)*
+
+Goal: Provide a drop-in GPUI container that replaces raw `overflow_y_scroll()` with smooth physics and a native-feeling overlay scrollbar.
+
+- [ ] `ScrollArea` GPUI element with builder API (`scroll_area("id").smooth().overlay_scrollbar()`)
+- [ ] Draggable overlay scrollbar thumb with track click (page jump) and hover expansion
+- [ ] Smooth wheel animation loop hooked into GPUI frame scheduling (zero CPU when idle)
+- [ ] Respect OS `prefers-reduced-motion` (instant scroll fallback when enabled)
+- [ ] Nested `ScrollArea` delta chaining (`ScrollChaining::Always` vs `ScrollChaining::Contain`)
+- [ ] Visual GPUI example (`examples/scroll_area.rs`) showcasing smooth scroll and nested containers
+
+---
+
+## `v0.3` — GPUI `VirtualList` & Chat/Feed Ergonomics
+
+Goal: Make rendering 100,000+ variable-height items at 120fps effortless, with zero jumpiness when items measure or prepend.
+
+- [ ] `VirtualList` GPUI widget backed by `VirtualMetrics`
+- [ ] Automatic post-layout height measurement feedback into `VirtualMetrics`
+- [ ] Scroll anchoring (adjust scroll offset automatically when items above the viewport resize or prepend)
+- [ ] First-class `StickToBottom` integration for chat UIs and streaming log viewers
+- [ ] Programmatic `scroll_to_index(idx, ScrollAlign::Start | Center | End | Nearest)`
+- [ ] Interactive showcase app (`examples/chat_and_feed.rs`) with 100k variable-height items + GIF/video for README
+
+---
+
+## `v0.4` — Sticky Headers, 2D Scrolling & Keyboard Navigation
+
+Goal: Cover advanced desktop UI patterns found in tables, editors, file trees, and dashboards.
+
+- [ ] Sticky section headers inside `VirtualList`
+- [ ] Horizontal (`overflow_x`) and 2D (`both`) scroll areas with dual overlay scrollbars
+- [ ] Keyboard scrolling bindings (`ArrowUp`/`ArrowDown`, `PageUp`/`PageDown`, `Home`/`End`, `Space`)
+- [ ] Scroll-into-view helper for focused elements inside a `ScrollArea`
+- [ ] Optional rubber-band overscroll rendering for macOS-like feel
+
+---
+
+## `v0.5` — Performance, Compatibility & Polish
+
+Goal: Harden edge cases, benchmark hot paths, and ensure smooth adoption across the GPUI ecosystem.
+
+- [ ] Criterion benchmarks for `VirtualMetrics` (10k, 100k, 1M items) and `ScrollPhysics`
+- [ ] Compatibility testing with community GPUI forks (`gpui-ce`, `gpui-wgpu`)
+- [ ] Theme integration helpers (easy wiring with `gpui-component` / `gpui-kit` color tokens)
+- [ ] Comprehensive rustdoc guide with runnable examples on docs.rs
+
+---
+
+## `v1.0` — Stable Release
+
+- [ ] API audit and semver stability commitment
+- [ ] Full cross-platform verification on Windows, macOS, and Linux (Wayland & X11)
+- [ ] Migration guide for any pre-`1.0` breaking changes
+
+---
+
+## Non-Goals
+
+To keep `gpui-scroll` focused, lightweight, and composable, the following are intentionally **out of scope**:
+
+- Being a full UI component kit (use `gpui-component` or `gpui-kit` alongside `gpui-scroll`).
+- Implementing a full data-grid / spreadsheet model (tables can be built *on top* of `gpui-scroll`).
+- Pulling in heavy runtime dependencies or `unsafe` platform hacks.

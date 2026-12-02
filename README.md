@@ -1,28 +1,45 @@
-# gpui-scroll
+<div align="center">
 
-Batteries-included smooth scrolling, overlay scrollbars, and variable-height virtualization for [GPUI](https://www.gpui.rs/).
+# `gpui-scroll`
 
-> **Status:** Early development (`0.1.0`). APIs may evolve before `1.0`.
+**Batteries-included smooth scrolling, overlay scrollbars, and variable-height virtualization for [GPUI](https://www.gpui.rs/).**
+
+[![Crates.io](https://img.shields.io/crates/v/gpui-scroll.svg)](https://crates.io/crates/gpui-scroll)
+[![Docs.rs](https://docs.rs/gpui-scroll/badge.svg)](https://docs.rs/gpui-scroll)
+[![CI](https://github.com/dardo/gpui-scroll/actions/workflows/ci.yml/badge.svg)](https://github.com/dardo/gpui-scroll/actions/workflows/ci.yml)
+[![License](https://img.shields.io/crates/l/gpui-scroll.svg)](#license)
+[![MSRV](https://img.shields.io/badge/MSRV-1.85-blue.svg)](https://www.rust-lang.org)
+
+[Features](#features) • [Why gpui-scroll?](#why-gpui-scroll) • [Quick Start](#quick-start) • [Architecture](#architecture) • [Roadmap](ROADMAP.md) • [Contributing](CONTRIBUTING.md)
+
+</div>
+
+---
+
+> **Status:** Early development (`v0.1.0`). Core scroll physics, overlay scrollbar math, and `O(log n)` variable-height virtualization are implemented and tested; GPUI widget wrappers (`ScrollArea`, `VirtualList`) are next on the [Roadmap](ROADMAP.md).
 
 ## Why `gpui-scroll`?
 
-GPUI renders at 120fps, but building great scroll experiences out of the box still requires solving several recurring pain points:
+GPUI renders at 120fps, but shipping a polished scroll experience in real desktop apps still means solving the same tricky problems over and over:
 
-- **No built-in overlay scrollbar** — `overflow_y_scroll()` scrolls, but leaves scrollbar chrome, thumb clamping, and auto-hide behavior up to every app.
-- **High-resolution wheel & momentum tuning** — mice like Logitech MX Master or trackpads need smooth, interruptible physics without jitter.
-- **Variable-height virtualized lists** — feeds, chat UIs, and log viewers need fast `O(log n)` offset lookups, measured height caching, and rock-solid `stick-to-bottom` behavior without disappearing thumbs.
-- **Nested scroll boundaries** — cleanly deciding when an inner scroll container consumes wheel deltas vs. chaining to its parent.
-
-## Planned & Current Modules
-
-| Module | Purpose |
+| Pain point in raw GPUI | How `gpui-scroll` solves it |
 | :--- | :--- |
-| `physics` | Critically damped / exponential smooth-scroll integrator with high-res wheel normalization and rubber-band overscroll math. |
-| `scrollbar` | Overlay scrollbar thumb geometry, min-thumb clamping, drag-to-offset mapping, and auto-hide visibility state machine. |
-| `virtual_list` | Variable-height item measurement cache with `O(log n)` Fenwick tree prefix sums for instant scroll-to-index and visible range queries. |
-| `state` | `ScrollState` with `StickToBottom`, scroll chaining / boundary propagation, and programmatic scroll-to targets. |
+| `overflow_y_scroll()` has no visual scrollbar | Overlay scrollbar geometry with min-thumb clamping, drag-to-offset, and macOS/Windows-style auto-hide fade. |
+| High-res mouse wheels (e.g. MX Master) feel choppy or jumpy | Frame-rate independent smooth-scroll integrator with normalized `Lines` / `Pixels` deltas and rubber-band overscroll math. |
+| Bottom-aligned lists (`ListAlignment::Bottom`) can lose or miscalculate the thumb | Clamped progress math (`0.0..=1.0`) + first-class `StickToBottom` tracker that pins on new content and unpins cleanly on upward scroll. |
+| Variable-height virtualized lists are slow or hard to index | Fenwick-tree backed `VirtualMetrics` with `O(log n)` height updates, offset queries, and visible-range binary lifting. |
+| Nested scroll containers fight over wheel events | Configurable `ScrollChaining` (`Always` / `Contain`) that returns exact unconsumed overflow deltas. |
 
-## Installation
+## Features
+
+- **Smooth Scroll Physics (`physics`)** — Exponentially damped, frame-rate independent scrolling at 60/120/240Hz with `WheelDelta::Lines` and `WheelDelta::Pixels` normalization plus rubber-band resistance.
+- **Overlay Scrollbar Engine (`scrollbar`)** — Minimum thumb sizing so huge lists stay grabbable, strict track-bounds clamping, pointer drag-to-scroll conversion, and an auto-hide opacity state machine.
+- **Variable-Height Virtualization (`virtual_list`)** — `VirtualMetrics` backed by a Fenwick tree for `O(log n)` updates and `O(1)` total height across 100k+ variable-height rows.
+- **Chat & Log Ready (`state`)** — `ScrollState` unifies physics, scrollbar visibility, nested `ScrollChaining`, and `StickToBottom` with configurable bottom threshold.
+- **Zero `unsafe` Code** — `#![forbid(unsafe_code)]` enforced at the crate root.
+- **Headless-Testable Core** — Disable the default `gpui` feature (`default-features = false`) to run deterministic unit tests in milliseconds or integrate with community GPUI forks (such as `gpui-ce`).
+
+## Quick Start
 
 Add `gpui-scroll` to your `Cargo.toml`:
 
@@ -31,51 +48,94 @@ Add `gpui-scroll` to your `Cargo.toml`:
 gpui-scroll = "0.1"
 ```
 
-If you only want the pure-Rust scroll physics, scrollbar geometry, and virtual-list math (for custom GPUI forks or headless testing without pulling in `gpui`):
+Or use the pure-Rust core without pulling in `gpui`:
 
 ```toml
 [dependencies]
 gpui-scroll = { version = "0.1", default-features = false }
 ```
 
-## Quick Example
+### Example: 50,000 Variable-Height Items with `StickToBottom`
 
 ```rust
-use gpui_scroll::{
-    physics::{ScrollPhysics, SmoothScrollConfig},
-    scrollbar::{ScrollbarGeometry, ScrollbarStyle},
-    virtual_list::VirtualMetrics,
-};
+use gpui_scroll::{ScrollState, StickToBottom, VirtualMetrics, WheelDelta};
 
-let mut metrics = VirtualMetrics::new(10_000, 44.0);
-metrics.set_measured_height(42, 128.0);
+// 1. Track 50,000 items with an estimated height of 44px
+let mut metrics = VirtualMetrics::new(50_000, 44.0);
+metrics.set_measured_height(10, 120.0);
+metrics.set_measured_height(11, 88.0);
 
-let visible = metrics.visible_range(1200.0, 600.0, 2);
-assert!(visible.contains(&42));
+// 2. Create a scroll state pinned to the bottom (ideal for chats & log viewers)
+let mut state = ScrollState::new().with_stick_to_bottom(StickToBottom::enabled(24.0));
+state.update_bounds(600.0, metrics.total_height());
 
-let geom = ScrollbarGeometry::compute(1200.0, 600.0, metrics.total_height(), &ScrollbarStyle::default());
-assert!(geom.is_scrollable());
+// 3. Apply a wheel gesture and advance smooth-scroll frames at 120fps
+state.on_wheel(WheelDelta::Lines(-3.0));
+while state.tick(1.0 / 120.0) {
+    // Request next frame while animating or fading out scrollbar
+}
+
+// 4. Query only the visible items + overscan and the overlay thumb geometry
+let visible = metrics.visible_range(state.offset(), 600.0, 2);
+let thumb = state.scrollbar_geometry();
+
+assert!(!visible.is_empty());
+assert!(thumb.is_scrollable());
 ```
+
+Run the included example:
+
+```bash
+cargo run --example basic --no-default-features
+```
+
+## Architecture
+
+`gpui-scroll` splits its **pure-Rust scroll engine** from its **GPUI rendering layer** so layout math, physics, and virtualization stay fast, portable, and 100% deterministic:
+
+```text
+gpui-scroll
+├── physics       → WheelDelta, SmoothScrollConfig, ScrollPhysics, rubber_band()
+├── scrollbar     → ScrollbarStyle, ScrollbarGeometry, ScrollbarVisibility
+├── virtual_list  → VirtualMetrics (Fenwick tree: O(log n) update & binary lifting)
+├── state         → ScrollState, StickToBottom, ScrollChaining
+└── gpui_ext      → GPUI integration & widgets (behind `gpui` feature)
+```
+
+## Roadmap
+
+See [ROADMAP.md](ROADMAP.md) for the full milestone plan from `v0.1` to `v1.0`. Highlights:
+
+- **`v0.1` (Current)** — Core physics, overlay scrollbar math, Fenwick-tree `VirtualMetrics`, `ScrollState`, `StickToBottom`, CI & docs.
+- **`v0.2` (Next)** — Native GPUI `ScrollArea` element with draggable overlay scrollbar, hover/fade transitions, and smooth wheel handling.
+- **`v0.3`** — GPUI `VirtualList` widget with dynamic row measurement, scroll anchoring on upward resize, and interactive 100k-row demo app.
+- **`v0.4`** — Sticky section headers, horizontal & 2D scrolling, and keyboard navigation (`PageUp`/`PageDown`/`Home`/`End`).
 
 ## Development
 
 ```bash
-# Fast unit tests (no GPUI build required)
+# Run core unit & doc tests (fast, no GPUI compile needed)
 cargo test --no-default-features
 
-# Full build & tests with GPUI
-cargo test
+# Run Clippy with pedantic lints
+cargo clippy --all-targets --no-default-features -- -D warnings
 
-# Lint & formatting
-cargo fmt --check
-cargo clippy --all-targets --no-default-features
+# Verify formatting
+cargo fmt --all -- --check
+
+# Check full GPUI integration
+cargo check --all-targets
 ```
+
+## Contributing
+
+Contributions, bug reports, and feature requests are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
 
 ## License
 
 Dual-licensed under either of:
 
-- MIT License ([LICENSE-MIT](LICENSE-MIT))
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- **MIT License** ([LICENSE-MIT](LICENSE-MIT))
+- **Apache License, Version 2.0** ([LICENSE-APACHE](LICENSE-APACHE))
 
 at your option.
