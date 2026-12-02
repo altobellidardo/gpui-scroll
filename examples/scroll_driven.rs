@@ -28,7 +28,7 @@ struct ScrollDrivenDemo {
 
 impl ScrollDrivenDemo {
     fn new() -> Self {
-        let list = VirtualListHandle::new(200, 80.0);
+        let list = VirtualListHandle::new(200, 92.0);
         // Reserve top spacer equal to the expanded header height so item #0 starts cleanly below it.
         list.set_item_height(0, HEADER_EXPANDED + 12.0);
         Self {
@@ -207,8 +207,9 @@ impl Render for ScrollDrivenDemo {
                     let slide_x = vtl.map(ViewRange::Entry, 28.0..0.0, Easing::EaseOutCubic);
                     let cover = vtl.progress(ViewRange::Cover);
 
-                    div().px_6().py_2().child(
+                    div().h(px(92.0)).px_6().py_2().child(
                         div()
+                            .size_full()
                             .ml(px(slide_x))
                             .p_4()
                             .rounded_lg()
