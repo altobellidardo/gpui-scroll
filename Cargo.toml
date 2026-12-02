@@ -1,6 +1,6 @@
 [package]
 name = "gpui-scroll"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 authors = ["Dardo Altobelli <altobellidardo@gmail.com>"]
@@ -21,6 +21,9 @@ gpui = { version = "0.2.2", optional = true }
 [[example]]
 name = "scroll_area"
 required-features = ["gpui"]
+
+[package.metadata.docs.rs]
+no-default-features = true
 
 [lints.rust]
 unsafe_code = "forbid"

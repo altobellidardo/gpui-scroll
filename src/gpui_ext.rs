@@ -9,7 +9,7 @@ use std::time::Instant;
 use gpui::{
     AnyElement, App, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
     RenderOnce, ScrollHandle, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
-    hsla, point, px,
+    hsla, linear_color_stop, linear_gradient, point, px,
 };
 
 use crate::physics::{SmoothScrollConfig, WheelDelta};
@@ -190,6 +190,7 @@ struct ScrollAreaInner {
     state: ScrollState,
     hovered: bool,
     dragging: bool,
+    hover_progress: f32,
     drag_start_y: f32,
     drag_start_offset: f32,
     last_tick: Option<Instant>,
@@ -226,6 +227,7 @@ impl ScrollAreaHandle {
                 state,
                 hovered: false,
                 dragging: false,
+                hover_progress: 0.0,
                 drag_start_y: 0.0,
                 drag_start_offset: 0.0,
                 last_tick: None,
@@ -291,6 +293,37 @@ impl ScrollAreaHandle {
         self.inner.borrow().state.scrollbar_geometry().max_offset
     }
 
+    /// Returns the remaining distance to the bottom in pixels (`>= 0.0`).
+    #[must_use]
+    pub fn distance_from_bottom(&self) -> f32 {
+        let inner = self.inner.borrow();
+        let max = inner.state.scrollbar_geometry().max_offset;
+        (max - inner.state.offset()).max(0.0)
+    }
+
+    /// Returns `true` when scrolled to the top (within `1.0` pixel).
+    #[must_use]
+    pub fn is_at_top(&self) -> bool {
+        self.offset() <= 1.0
+    }
+
+    /// Returns `true` when scrolled to the bottom (within `1.0` pixel).
+    #[must_use]
+    pub fn is_at_bottom(&self) -> bool {
+        self.distance_from_bottom() <= 1.0
+    }
+
+    /// Returns the normalized scroll progress in `0.0..=1.0`.
+    #[must_use]
+    pub fn progress(&self) -> f32 {
+        let inner = self.inner.borrow();
+        let max = inner.state.scrollbar_geometry().max_offset;
+        if max <= 0.0 {
+            return 0.0;
+        }
+        (inner.state.offset() / max).clamp(0.0, 1.0)
+    }
+
     /// Smoothly animates to `offset_y` pixels from the top.
     pub fn scroll_to(&self, offset_y: f32) {
         let mut inner = self.inner.borrow_mut();
@@ -331,7 +364,7 @@ impl ScrollAreaHandle {
         &self,
         smooth: bool,
         window: &mut Window,
-    ) -> (ScrollbarGeometry, f32, bool, bool) {
+    ) -> (ScrollbarGeometry, f32, f32, bool, bool) {
         let mut inner = self.inner.borrow_mut();
         let bounds = inner.gpui_handle.bounds();
         let max_offset_size = inner.gpui_handle.max_offset();
@@ -348,7 +381,7 @@ impl ScrollAreaHandle {
             .last_tick
             .map_or(1.0 / 120.0, |prev| (now - prev).as_secs_f32().min(0.05));
 
-        let still_animating = if smooth {
+        let still_animating_scroll = if smooth {
             inner.state.tick(dt_secs)
         } else {
             // Settle scroll immediately while still advancing scrollbar auto-hide fade.
@@ -356,7 +389,23 @@ impl ScrollAreaHandle {
             inner.state.tick(dt_secs)
         };
 
-        if still_animating {
+        // Smoothly interpolate hover thickness progress over ~100ms.
+        let hover_target = if inner.hovered || inner.dragging {
+            1.0_f32
+        } else {
+            0.0_f32
+        };
+        let hover_step = (dt_secs / 0.10).clamp(0.0, 1.0);
+        let hover_diff = hover_target - inner.hover_progress;
+        let still_animating_hover = if hover_diff.abs() <= 0.01 {
+            inner.hover_progress = hover_target;
+            false
+        } else {
+            inner.hover_progress += hover_diff.signum() * hover_diff.abs().min(hover_step);
+            true
+        };
+
+        if still_animating_scroll || still_animating_hover {
             inner.last_tick = Some(now);
             window.request_animation_frame();
         } else {
@@ -371,7 +420,13 @@ impl ScrollAreaHandle {
 
         let geom = inner.state.scrollbar_geometry();
         let opacity = inner.state.scrollbar_opacity();
-        (geom, opacity, inner.hovered, inner.dragging)
+        (
+            geom,
+            opacity,
+            inner.hover_progress,
+            inner.hovered,
+            inner.dragging,
+        )
     }
 }
 
@@ -389,6 +444,9 @@ pub struct ScrollArea {
     handle: ScrollAreaHandle,
     smooth: bool,
     overlay_scrollbar: bool,
+    scroll_shadows: bool,
+    shadow_color: Hsla,
+    shadow_height: f32,
     theme: ScrollbarTheme,
     chaining: Option<ScrollChaining>,
     style: StyleRefinement,
@@ -404,6 +462,9 @@ impl ScrollArea {
             handle: handle.clone(),
             smooth: true,
             overlay_scrollbar: true,
+            scroll_shadows: false,
+            shadow_color: hsla(0.0, 0.0, 0.0, 0.40),
+            shadow_height: 24.0,
             theme: ScrollbarTheme::default(),
             chaining: None,
             style: StyleRefinement::default(),
@@ -422,6 +483,27 @@ impl ScrollArea {
     #[must_use]
     pub const fn overlay_scrollbar(mut self, enabled: bool) -> Self {
         self.overlay_scrollbar = enabled;
+        self
+    }
+
+    /// Enables or disables subtle top/bottom edge shadows indicating hidden scrollable content.
+    #[must_use]
+    pub const fn scroll_shadows(mut self, enabled: bool) -> Self {
+        self.scroll_shadows = enabled;
+        self
+    }
+
+    /// Sets the base color for the top/bottom scroll edge shadows.
+    #[must_use]
+    pub const fn shadow_color(mut self, color: Hsla) -> Self {
+        self.shadow_color = color;
+        self
+    }
+
+    /// Sets the height (in pixels) of the top/bottom scroll edge shadows.
+    #[must_use]
+    pub const fn shadow_height(mut self, height: f32) -> Self {
+        self.shadow_height = height;
         self
     }
 
@@ -460,7 +542,8 @@ impl RenderOnce for ScrollArea {
             inner.state = updated;
         }
 
-        let (geom, raw_opacity, hovered, dragging) = self.handle.sync_and_tick(self.smooth, window);
+        let (geom, raw_opacity, hover_progress, hovered, dragging) =
+            self.handle.sync_and_tick(self.smooth, window);
         let gpui_handle = self.handle.gpui_handle();
         let theme = self.theme;
         let smooth = self.smooth;
@@ -509,42 +592,31 @@ impl RenderOnce for ScrollArea {
 
         let mut wrapper = outer
             .on_mouse_move(move |event, window, _cx| {
-                let mut inner = move_handle.inner.borrow_mut();
-                if !inner.dragging {
-                    return;
-                }
-                let pointer_y = f32::from(event.position.y);
-                let dy = pointer_y - inner.drag_start_y;
-                let geom = inner.state.scrollbar_geometry();
-                let scroll_delta = geom.scroll_delta_for_drag(dy);
-                let target = (inner.drag_start_offset + scroll_delta).clamp(0.0, geom.max_offset);
-                let delta_from_current = target - inner.state.offset();
-                inner.state.on_wheel(WheelDelta::Pixels(delta_from_current));
-                let _ = inner.state.tick(10.0);
-                let current_x = inner.gpui_handle.offset().x;
-                let y = inner.state.offset();
-                inner.gpui_handle.set_offset(point(current_x, px(-y)));
-                window.refresh();
+                handle_drag_move(&move_handle, f32::from(event.position.y), window);
             })
             .on_mouse_up(MouseButton::Left, move |_event, window, _cx| {
-                let mut inner = up_handle.inner.borrow_mut();
-                if inner.dragging {
-                    inner.dragging = false;
-                    inner.state.visibility_mut().set_dragging(false);
-                    inner.last_tick = Some(Instant::now());
-                    window.refresh();
-                }
+                handle_drag_end(&up_handle, window);
             })
             .on_mouse_up_out(MouseButton::Left, move |_event, window, _cx| {
-                let mut inner = up_out_handle.inner.borrow_mut();
-                if inner.dragging {
-                    inner.dragging = false;
-                    inner.state.visibility_mut().set_dragging(false);
-                    inner.last_tick = Some(Instant::now());
-                    window.refresh();
-                }
+                handle_drag_end(&up_out_handle, window);
             })
             .child(inner_viewport);
+
+        if self.scroll_shadows && geom.is_scrollable() {
+            let offset = self.handle.offset();
+            let dist_bottom = self.handle.distance_from_bottom();
+            let h = self.shadow_height.max(1.0);
+
+            if offset > 0.5 {
+                let top_alpha = (offset / h).clamp(0.0, 1.0);
+                wrapper = wrapper.child(build_edge_shadow(true, h, self.shadow_color, top_alpha));
+            }
+            if dist_bottom > 0.5 {
+                let bottom_alpha = (dist_bottom / h).clamp(0.0, 1.0);
+                wrapper =
+                    wrapper.child(build_edge_shadow(false, h, self.shadow_color, bottom_alpha));
+            }
+        }
 
         if self.overlay_scrollbar && geom.is_scrollable() {
             wrapper = wrapper.child(build_scrollbar_track(
@@ -552,6 +624,7 @@ impl RenderOnce for ScrollArea {
                 &self.handle,
                 geom,
                 raw_opacity,
+                hover_progress,
                 hovered,
                 dragging,
                 theme,
@@ -562,11 +635,67 @@ impl RenderOnce for ScrollArea {
     }
 }
 
+fn handle_drag_move(handle: &ScrollAreaHandle, pointer_y: f32, window: &mut Window) {
+    let mut inner = handle.inner.borrow_mut();
+    if !inner.dragging {
+        return;
+    }
+    let dy = pointer_y - inner.drag_start_y;
+    let geom = inner.state.scrollbar_geometry();
+    let scroll_delta = geom.scroll_delta_for_drag(dy);
+    let target = (inner.drag_start_offset + scroll_delta).clamp(0.0, geom.max_offset);
+    let delta_from_current = target - inner.state.offset();
+    inner.state.on_wheel(WheelDelta::Pixels(delta_from_current));
+    let _ = inner.state.tick(10.0);
+    let current_x = inner.gpui_handle.offset().x;
+    let y = inner.state.offset();
+    inner.gpui_handle.set_offset(point(current_x, px(-y)));
+    window.refresh();
+}
+
+fn handle_drag_end(handle: &ScrollAreaHandle, window: &mut Window) {
+    let mut inner = handle.inner.borrow_mut();
+    if inner.dragging {
+        inner.dragging = false;
+        inner.state.visibility_mut().set_dragging(false);
+        inner.last_tick = Some(Instant::now());
+        window.refresh();
+    }
+}
+
+fn build_edge_shadow(top: bool, height: f32, mut color: Hsla, factor: f32) -> impl IntoElement {
+    color.a *= factor;
+    let transparent = hsla(color.h, color.s, color.l, 0.0);
+    let gradient = if top {
+        linear_gradient(
+            180.0,
+            linear_color_stop(color, 0.0),
+            linear_color_stop(transparent, 1.0),
+        )
+    } else {
+        linear_gradient(
+            0.0,
+            linear_color_stop(color, 0.0),
+            linear_color_stop(transparent, 1.0),
+        )
+    };
+
+    let base = div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .h(px(height))
+        .bg(gradient);
+    if top { base.top_0() } else { base.bottom_0() }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_scrollbar_track(
     track_id: (ElementId, &'static str),
     handle: &ScrollAreaHandle,
     geom: ScrollbarGeometry,
     raw_opacity: f32,
+    hover_progress: f32,
     hovered: bool,
     dragging: bool,
     theme: ScrollbarTheme,
@@ -578,11 +707,7 @@ fn build_scrollbar_track(
     };
 
     let active = hovered || dragging;
-    let thumb_w = if active {
-        theme.hover_thickness
-    } else {
-        theme.thickness
-    };
+    let thumb_w = theme.thickness + (theme.hover_thickness - theme.thickness) * hover_progress;
 
     let mut thumb_color = if dragging {
         theme.thumb_drag_color

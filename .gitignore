@@ -6,3 +6,4 @@ Cargo.lock
 Thumbs.db
 .idea/
 .vscode/
+docs/launch-playbook.md

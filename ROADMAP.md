@@ -21,7 +21,7 @@ Goal: Ship a rock-solid, zero-`unsafe`, headless-testable Rust core covering the
 
 ---
 
-## `v0.2` — GPUI `ScrollArea` & Draggable Overlay Scrollbar *(In Progress)*
+## `v0.2` — GPUI `ScrollArea` & Draggable Overlay Scrollbar *(Completed)*
 
 Goal: Provide a drop-in GPUI container that replaces raw `overflow_y_scroll()` with smooth physics and a native-feeling overlay scrollbar.
 
@@ -29,12 +29,12 @@ Goal: Provide a drop-in GPUI container that replaces raw `overflow_y_scroll()` w
 - [x] Draggable overlay scrollbar thumb with track click (jump) and hover expansion
 - [x] Customizable scrollbar themes & presets (`macOS`, `Windows`, `Minimal`, `AlwaysVisible`, or custom thumb/track colors, radius, and width)
 - [x] Smooth wheel animation loop hooked into GPUI frame scheduling (zero CPU when idle)
-- [ ] Smooth hover-thickness interpolation (~100ms transition instead of snapping)
-- [ ] Optional top/bottom scroll edge shadows (visual cue when more content exists)
-- [ ] Ergonomic position helpers on `ScrollAreaHandle` (`is_at_top()`, `is_at_bottom()`, `progress()`)
+- [x] Smooth hover-thickness interpolation (~100ms transition instead of snapping)
+- [x] Optional top/bottom scroll edge shadows (visual cue when more content exists)
+- [x] Ergonomic position helpers on `ScrollAreaHandle` (`is_at_top()`, `is_at_bottom()`, `distance_from_bottom()`, `progress()`)
 - [ ] Respect OS `prefers-reduced-motion` (instant scroll fallback when enabled)
 - [x] Nested `ScrollArea` delta chaining (`ScrollChaining::Always` vs `ScrollChaining::Contain`)
-- [x] Visual GPUI example (`examples/scroll_area.rs`) showcasing smooth scroll, live theme switching, and nested containers
+- [x] Visual GPUI example (`examples/scroll_area.rs`) showcasing smooth scroll, live theme switching, edge shadows, and nested containers
 
 ---
 

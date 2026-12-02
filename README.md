@@ -17,7 +17,7 @@
 
 ---
 
-> **Status:** Early development (`v0.1.0`). Core scroll physics, overlay scrollbar math, and `O(log n)` variable-height virtualization are implemented and tested; GPUI widget wrappers (`ScrollArea`, `VirtualList`) are next on the [Roadmap](ROADMAP.md).
+> **Status:** `v0.2.0` is live! Includes the GPUI `ScrollArea` widget (smooth scrolling, draggable overlay scrollbar with presets, edge shadows, and nested scroll chaining) plus the pure-Rust core engine. Next up: `VirtualList` in `v0.3` ([Roadmap](ROADMAP.md)).
 
 ## Why `gpui-scroll`?
 
@@ -33,20 +33,43 @@ GPUI renders at 120fps, but shipping a polished scroll experience in real deskto
 
 ## Quick Start
 
-> **What's in `v0.1` vs `v0.2`:** `v0.1` ships the pure-Rust scroll engine (`physics`, `scrollbar`, `virtual_list`, `state`) and GPUI delta adapters. Ready-to-drop GPUI widgets (`ScrollArea`, `VirtualList`) land in `v0.2`–`v0.3` ([Roadmap](ROADMAP.md)).
-
 Add `gpui-scroll` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gpui-scroll = "0.1"
+gpui-scroll = "0.2"
 ```
 
-Or use the pure-Rust core without pulling in `gpui`:
+### GPUI `ScrollArea` (Smooth Scroll + Overlay Scrollbar)
+
+```rust,ignore
+use gpui_scroll::{ScrollAreaHandle, ScrollChaining, ScrollbarTheme, scroll_area};
+
+// Store on your view struct:
+let scroll = ScrollAreaHandle::new();
+
+// Inside your `Render::render`:
+scroll_area("feed", &self.scroll)
+    .flex_1()
+    .w_full()
+    .smooth(true)
+    .scroll_shadows(true)
+    .scrollbar_theme(ScrollbarTheme::macos()) // or ::windows(), ::minimal(), ::always_visible()
+    .chaining(ScrollChaining::Contain)
+    .child(my_content)
+```
+
+Run the interactive desktop showcase:
+
+```bash
+cargo run --example scroll_area --release
+```
+
+### Pure-Rust Core (Zero Dependencies / Headless / WASM)
 
 ```toml
 [dependencies]
-gpui-scroll = { version = "0.1", default-features = false }
+gpui-scroll = { version = "0.2", default-features = false }
 ```
 
 ### Example: 50,000 Variable-Height Items with `StickToBottom`

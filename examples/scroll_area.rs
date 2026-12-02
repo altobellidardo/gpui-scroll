@@ -79,6 +79,7 @@ impl ScrollDemo {
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let offset = self.main_scroll.offset();
         let max_offset = self.main_scroll.max_offset();
+        let pct = (self.main_scroll.progress() * 100.0).round();
 
         div()
             .flex()
@@ -105,7 +106,7 @@ impl ScrollDemo {
                             .text_xs()
                             .text_color(rgb(0x94_a3_b8))
                             .child(SharedString::from(format!(
-                                "offset: {offset:.0} / {max_offset:.0} px"
+                                "{offset:.0} / {max_offset:.0} px ({pct:.0}%)"
                             ))),
                     ),
             )
@@ -265,6 +266,7 @@ impl Render for ScrollDemo {
                     .flex_1()
                     .w_full()
                     .smooth(self.smooth)
+                    .scroll_shadows(true)
                     .scrollbar_theme(theme)
                     .child(div().flex().flex_col().gap_3().p_4().pr_6().children(cards)),
             )
