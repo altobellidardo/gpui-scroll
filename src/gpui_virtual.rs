@@ -348,7 +348,7 @@ impl VirtualListHandle {
         let visible = inner.metrics.visible_range(offset, vh, overscan);
         let item_offsets: Vec<(usize, f32)> = visible
             .clone()
-            .map(|ix| (ix, inner.metrics.item_offset(ix) - offset))
+            .map(|ix| (ix, (inner.metrics.item_offset(ix) - offset).round()))
             .collect();
 
         VirtualSnapshot {
