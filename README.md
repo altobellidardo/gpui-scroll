@@ -6,7 +6,7 @@
 
 [![Crates.io](https://img.shields.io/crates/v/gpui-scroll.svg)](https://crates.io/crates/gpui-scroll)
 [![Docs.rs](https://docs.rs/gpui-scroll/badge.svg)](https://docs.rs/gpui-scroll)
-[![CI](https://github.com/dardo/gpui-scroll/actions/workflows/ci.yml/badge.svg)](https://github.com/dardo/gpui-scroll/actions/workflows/ci.yml)
+[![CI](https://github.com/altobellidardo/gpui-scroll/actions/workflows/ci.yml/badge.svg)](https://github.com/altobellidardo/gpui-scroll/actions/workflows/ci.yml)
 [![License](https://img.shields.io/crates/l/gpui-scroll.svg)](#license)
 [![MSRV](https://img.shields.io/badge/MSRV-1.85-blue.svg)](https://www.rust-lang.org)
 
