@@ -700,13 +700,16 @@ fn build_row_probe(handle: &VirtualListHandle, ix: usize) -> impl IntoElement {
     let row_handle = handle.clone();
     canvas(
         move |bounds, window, _cx| {
-            let measured_h = f32::from(bounds.size.height);
+            // Round to whole pixels and use a > 1.0px deadband to prevent subpixel
+            // DPI rounding oscillations (e.g. 125%/150% Windows scaling) from
+            // triggering repeated anchor shifts after scrolling settles.
+            let measured_h = f32::from(bounds.size.height).round();
             if measured_h <= 0.0 {
                 return;
             }
             let mut inner = row_handle.inner.borrow_mut();
             let prev = inner.metrics.item_height(ix).unwrap_or(0.0);
-            if (measured_h - prev).abs() > 0.5 {
+            if (measured_h - prev).abs() > 1.0 {
                 let item_top = inner.metrics.item_offset(ix);
                 let delta = inner.metrics.set_measured_height(ix, measured_h);
                 let total = inner.metrics.total_height();

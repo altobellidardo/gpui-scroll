@@ -85,35 +85,35 @@ impl ScrollbarTheme {
         }
     }
 
-    /// Windows 11-inspired overlay scrollbar: subtle rounded bar with soft hover track.
+    /// Windows 11-inspired Fluent scrollbar: visible rail, wider squared-pill thumb (`8px -> 12px`).
     #[must_use]
     pub fn windows() -> Self {
         Self {
-            thumb_color: hsla(0.0, 0.0, 0.60, 0.65),
-            thumb_hover_color: hsla(0.0, 0.0, 0.72, 0.88),
-            thumb_drag_color: hsla(0.0, 0.0, 0.82, 0.96),
-            track_color: hsla(0.0, 0.0, 1.0, 0.03),
-            track_hover_color: hsla(0.0, 0.0, 1.0, 0.09),
-            thickness: 7.0,
-            hover_thickness: 10.0,
-            track_hit_width: 16.0,
-            border_radius: 4.0,
-            margin_right: 2.0,
+            thumb_color: hsla(0.0, 0.0, 0.62, 0.72),
+            thumb_hover_color: hsla(0.0, 0.0, 0.78, 0.92),
+            thumb_drag_color: hsla(0.0, 0.0, 0.90, 1.0),
+            track_color: hsla(0.0, 0.0, 1.0, 0.07),
+            track_hover_color: hsla(0.0, 0.0, 1.0, 0.14),
+            thickness: 8.0,
+            hover_thickness: 12.0,
+            track_hit_width: 18.0,
+            border_radius: 3.0,
+            margin_right: 3.0,
             always_visible: false,
         }
     }
 
-    /// Minimalist hairline scrollbar with zero track chrome.
+    /// Minimalist hairline scrollbar with zero track chrome and vivid accent tint.
     #[must_use]
     pub fn minimal() -> Self {
         Self {
-            thumb_color: hsla(0.60, 0.85, 0.68, 0.55),
-            thumb_hover_color: hsla(0.60, 0.90, 0.74, 0.90),
-            thumb_drag_color: hsla(0.60, 0.95, 0.80, 1.0),
+            thumb_color: hsla(0.66, 0.88, 0.68, 0.70),
+            thumb_hover_color: hsla(0.66, 0.92, 0.74, 0.95),
+            thumb_drag_color: hsla(0.66, 0.95, 0.80, 1.0),
             track_color: hsla(0.0, 0.0, 0.0, 0.0),
             track_hover_color: hsla(0.0, 0.0, 0.0, 0.0),
-            thickness: 4.0,
-            hover_thickness: 6.0,
+            thickness: 3.0,
+            hover_thickness: 5.0,
             track_hit_width: 14.0,
             border_radius: 999.0,
             margin_right: 3.0,
