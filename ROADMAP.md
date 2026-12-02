@@ -27,6 +27,7 @@ Goal: Provide a drop-in GPUI container that replaces raw `overflow_y_scroll()` w
 
 - [ ] `ScrollArea` GPUI element with builder API (`scroll_area("id").smooth().overlay_scrollbar()`)
 - [ ] Draggable overlay scrollbar thumb with track click (page jump) and hover expansion
+- [ ] Customizable scrollbar themes & presets (`macOS`, `Windows`, `Minimal`, or custom thumb/track colors, radius, and width)
 - [ ] Smooth wheel animation loop hooked into GPUI frame scheduling (zero CPU when idle)
 - [ ] Respect OS `prefers-reduced-motion` (instant scroll fallback when enabled)
 - [ ] Nested `ScrollArea` delta chaining (`ScrollChaining::Always` vs `ScrollChaining::Contain`)
