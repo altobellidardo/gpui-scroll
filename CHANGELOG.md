@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-03
+
+### Added
+- `gpui_ext`: `ScrollbarTheme::from_palette(surface, foreground, accent)` and `ScrollbarTheme::from_dark_mode(is_dark, accent)` for zero-dependency integration with app theme tokens (`gpui-component`, `gpui-kit`, or custom palettes).
+- `examples/native_scrollbar.rs`: 3-panel Obsidian showcase demonstrating native `gpui::ScrollHandle`, `UniformListScrollHandle` (50k rows), 2D `ScrollAxis::Both` corner gap, `Overlay` vs `Reserved`, and `Jump` vs `Page`.
+- Runnable rustdoc doctests across all core modules (`lib`, `physics`, `scrollbar`, `virtual_list`, `state`, `timeline`).
+
+### Fixed
+- **Zero-size CPU spin:** Fixed `ScrollArea` and `VirtualList` continuously calling `request_animation_frame()` when minimized or sized `0x0`.
+- **Sticky drag outside OS window:** Auto-release thumb drag in `on_mouse_move` if `MouseButton::Left` is no longer pressed.
+- **2D `ScrollAxis::Both` propagation:** Ignored zero-delta axes in `handle_area_wheel` so nested `ScrollChaining::Always` works properly in 2D containers and inactive scrollbars are not woken up; skipped unnecessary `window.refresh()` on unconsumed wheel events and redundant `gpui_handle.set_offset()` writes.
+- **Exact 1:1 2D corner-gap geometry:** Computed `ScrollbarGeometry` consistently with `(viewport - corner_gap)` across paint, track-click hit-testing, and thumb drag.
+- **Default `ScrollbarWrapper` sizing:** Defaulted `ScrollbarWrapper` to `size_full()` so `.with_scrollbar(...)` never collapses inside flex layouts.
+
 ## [0.5.0] - 2026-12-03
 
 ### Added

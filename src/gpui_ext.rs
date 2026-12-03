@@ -313,6 +313,8 @@ struct ScrollAreaInner {
     state_x: ScrollState,
     y_track: AxisTrackState,
     x_track: AxisTrackState,
+    has_measured: bool,
+    corner_gap: f32,
     last_tick: Option<Instant>,
 }
 
@@ -320,6 +322,10 @@ struct ScrollAreaInner {
 ///
 /// Store this handle on your view struct to persist scroll state across frames
 /// and trigger programmatic scrolling (`scroll_to`, `scroll_to_top`, `scroll_to_bottom`).
+///
+/// Internally backed by `Rc<RefCell<_>>` (zero `Entity` subscription leaks); invoke
+/// mutating methods from event handlers (`on_click`, `on_key_down`) rather than re-entrantly
+/// during `ScrollArea` layout.
 #[derive(Clone, Debug)]
 pub struct ScrollAreaHandle {
     inner: Rc<RefCell<ScrollAreaInner>>,
@@ -348,6 +354,8 @@ impl ScrollAreaHandle {
                 state_x: ScrollState::new(),
                 y_track: AxisTrackState::default(),
                 x_track: AxisTrackState::default(),
+                has_measured: false,
+                corner_gap: 0.0,
                 last_tick: None,
             })),
         }
@@ -498,7 +506,9 @@ impl ScrollAreaHandle {
 
         let prev_max = inner.state.scrollbar_geometry().max_offset;
         let prev_max_x = inner.state_x.scrollbar_geometry().max_offset;
-        let needs_layout_sync = if viewport_h > 0.0 || viewport_w > 0.0 {
+        let has_size = viewport_h > 0.0 || viewport_w > 0.0;
+        let needs_layout_sync = if has_size {
+            inner.has_measured = true;
             if viewport_h > 0.0 {
                 inner.state.update_bounds(viewport_h, content_h);
             }
@@ -507,8 +517,12 @@ impl ScrollAreaHandle {
             }
             (inner.state.scrollbar_geometry().max_offset - prev_max).abs() > 0.5
                 || (inner.state_x.scrollbar_geometry().max_offset - prev_max_x).abs() > 0.5
-        } else {
+        } else if !inner.has_measured {
+            // Wait a single frame for initial layout measurement, then stay idle if 0x0 (minimized).
+            inner.has_measured = true;
             true
+        } else {
+            false
         };
 
         let now = Instant::now();
@@ -548,9 +562,14 @@ impl ScrollAreaHandle {
         } else {
             0.0
         };
-        inner
-            .gpui_handle
-            .set_offset(point(px(-offset_x), px(-offset_y)));
+        let cur_gpui = inner.gpui_handle.offset();
+        if (f32::from(cur_gpui.x) + offset_x).abs() > 0.01
+            || (f32::from(cur_gpui.y) + offset_y).abs() > 0.01
+        {
+            inner
+                .gpui_handle
+                .set_offset(point(px(-offset_x), px(-offset_y)));
+        }
 
         TickSnapshot {
             y: AxisSnapshot {
@@ -857,6 +876,7 @@ impl RenderOnce for ScrollArea {
         } else {
             0.0
         };
+        self.handle.inner.borrow_mut().corner_gap = corner_gap;
 
         let mut inner_viewport = div().id(self.id).size_full().track_scroll(&gpui_handle);
         if self.layout == ScrollbarLayout::Reserved {
@@ -876,12 +896,7 @@ impl RenderOnce for ScrollArea {
 
         let mut wrapper = outer
             .on_mouse_move(move |event, window, _cx| {
-                handle_drag_move(
-                    &move_handle,
-                    f32::from(event.position.x),
-                    f32::from(event.position.y),
-                    window,
-                );
+                handle_drag_move(&move_handle, event, window);
             })
             .on_mouse_up(MouseButton::Left, move |_event, window, _cx| {
                 handle_drag_end(&up_handle, window);
@@ -941,6 +956,13 @@ fn attach_area_shadows(
     wrapper
 }
 
+#[inline]
+pub(crate) fn wheel_delta_is_nonzero(delta: WheelDelta) -> bool {
+    match delta {
+        WheelDelta::Lines(v) | WheelDelta::Pixels(v) => v.is_finite() && v.abs() > f32::EPSILON,
+    }
+}
+
 fn handle_area_wheel(
     handle: &ScrollAreaHandle,
     axis: ScrollAxis,
@@ -951,33 +973,42 @@ fn handle_area_wheel(
     let shift = event.modifiers.shift;
     let mut inner = handle.inner.borrow_mut();
     let mut consumed = false;
+    let mut any_input = false;
 
     if axis.allows_x() {
         let dx = from_gpui_scroll_delta_x(event.delta, shift);
-        let leftover_x = inner.state_x.on_wheel(dx);
-        if !smooth {
-            inner.state_x.settle_scroll();
-        }
-        if leftover_x.abs() < f32::EPSILON {
-            consumed = true;
+        if wheel_delta_is_nonzero(dx) {
+            any_input = true;
+            let leftover_x = inner.state_x.on_wheel(dx);
+            if !smooth {
+                inner.state_x.settle_scroll();
+            }
+            if leftover_x.abs() < f32::EPSILON {
+                consumed = true;
+            }
         }
     }
     if axis.allows_y() && !(shift && axis.allows_x()) {
         let dy = from_gpui_scroll_delta_y(event.delta);
-        let leftover_y = inner.state.on_wheel(dy);
-        if !smooth {
-            inner.state.settle_scroll();
-        }
-        if leftover_y.abs() < f32::EPSILON {
-            consumed = true;
+        if wheel_delta_is_nonzero(dy) {
+            any_input = true;
+            let leftover_y = inner.state.on_wheel(dy);
+            if !smooth {
+                inner.state.settle_scroll();
+            }
+            if leftover_y.abs() < f32::EPSILON {
+                consumed = true;
+            }
         }
     }
 
-    inner.last_tick = Some(Instant::now());
-    let x = inner.state_x.offset();
-    let y = inner.state.offset();
-    inner.gpui_handle.set_offset(point(px(-x), px(-y)));
-    window.refresh();
+    if any_input && consumed {
+        inner.last_tick = Some(Instant::now());
+        let x = inner.state_x.offset();
+        let y = inner.state.offset();
+        inner.gpui_handle.set_offset(point(px(-x), px(-y)));
+        window.refresh();
+    }
     consumed
 }
 
@@ -1022,36 +1053,59 @@ fn handle_area_key(
     true
 }
 
-fn handle_drag_move(
-    handle: &ScrollAreaHandle,
-    pointer_x: f32,
-    pointer_y: f32,
-    window: &mut Window,
-) {
+#[inline]
+pub(crate) fn geometry_with_corner_gap(
+    geom: ScrollbarGeometry,
+    offset: f32,
+    corner_gap: f32,
+) -> ScrollbarGeometry {
+    if corner_gap <= 0.0 || !geom.is_scrollable() {
+        return geom;
+    }
+    let effective_vp = (geom.track_length - corner_gap).max(0.0);
+    ScrollbarGeometry::compute(
+        offset,
+        effective_vp,
+        effective_vp + geom.max_offset,
+        &ScrollbarStyle::default(),
+    )
+}
+
+fn handle_drag_move(handle: &ScrollAreaHandle, event: &gpui::MouseMoveEvent, window: &mut Window) {
+    if event.pressed_button != Some(MouseButton::Left) {
+        handle_drag_end(handle, window);
+        return;
+    }
+    let pointer_x = f32::from(event.position.x);
+    let pointer_y = f32::from(event.position.y);
     let mut inner = handle.inner.borrow_mut();
-    let mut moved = false;
+    if !inner.y_track.dragging && !inner.x_track.dragging {
+        return;
+    }
+    let gap = inner.corner_gap;
     if inner.y_track.dragging {
         let dy = pointer_y - inner.y_track.drag_start_pos;
-        let geom = inner.state.scrollbar_geometry();
+        let geom =
+            geometry_with_corner_gap(inner.state.scrollbar_geometry(), inner.state.offset(), gap);
         let target = (inner.y_track.drag_start_offset + geom.scroll_delta_for_drag(dy))
             .clamp(0.0, geom.max_offset);
         inner.state.jump_to(target);
-        moved = true;
     }
     if inner.x_track.dragging {
         let dx = pointer_x - inner.x_track.drag_start_pos;
-        let geom = inner.state_x.scrollbar_geometry();
+        let geom = geometry_with_corner_gap(
+            inner.state_x.scrollbar_geometry(),
+            inner.state_x.offset(),
+            gap,
+        );
         let target = (inner.x_track.drag_start_offset + geom.scroll_delta_for_drag(dx))
             .clamp(0.0, geom.max_offset);
         inner.state_x.jump_to(target);
-        moved = true;
     }
-    if moved {
-        let x = inner.state_x.offset();
-        let y = inner.state.offset();
-        inner.gpui_handle.set_offset(point(px(-x), px(-y)));
-        window.refresh();
-    }
+    let x = inner.state_x.offset();
+    let y = inner.state.offset();
+    inner.gpui_handle.set_offset(point(px(-x), px(-y)));
+    window.refresh();
 }
 
 fn handle_drag_end(handle: &ScrollAreaHandle, window: &mut Window) {
@@ -1107,15 +1161,7 @@ fn build_horizontal_track(
 
     let hover_handle = handle.clone();
     let down_handle = handle.clone();
-
-    // Scale thumb position & length cleanly when corner_gap reserves the bottom-right corner.
-    let scale = if corner_gap > 0.0 && snap.geom.track_length > corner_gap {
-        (snap.geom.track_length - corner_gap) / snap.geom.track_length
-    } else {
-        1.0
-    };
-    let thumb_start = snap.geom.thumb_start * scale;
-    let thumb_len = (snap.geom.thumb_length * scale).max(12.0);
+    let render_geom = geometry_with_corner_gap(snap.geom, handle.offset_x(), corner_gap);
 
     div()
         .id(track_id)
@@ -1137,7 +1183,11 @@ fn build_horizontal_track(
             let mut inner = down_handle.inner.borrow_mut();
             let bounds = inner.gpui_handle.bounds();
             let local_x = f32::from(event.position.x - bounds.origin.x);
-            let geom = inner.state_x.scrollbar_geometry();
+            let geom = geometry_with_corner_gap(
+                inner.state_x.scrollbar_geometry(),
+                inner.state_x.offset(),
+                inner.corner_gap,
+            );
             let on_thumb =
                 local_x >= geom.thumb_start && local_x <= geom.thumb_start + geom.thumb_length;
             if !on_thumb {
@@ -1169,9 +1219,9 @@ fn build_horizontal_track(
         .child(
             div()
                 .absolute()
-                .left(px(thumb_start))
+                .left(px(render_geom.thumb_start))
                 .bottom(px(theme.margin_right))
-                .w(px(thumb_len))
+                .w(px(render_geom.thumb_length))
                 .h(px(thumb_h))
                 .rounded(px(theme.border_radius))
                 .bg(thumb_color),
@@ -1245,14 +1295,7 @@ fn build_scrollbar_track(
 
     let hover_handle = handle.clone();
     let down_handle = handle.clone();
-
-    let scale = if corner_gap > 0.0 && snap.geom.track_length > corner_gap {
-        (snap.geom.track_length - corner_gap) / snap.geom.track_length
-    } else {
-        1.0
-    };
-    let thumb_start = snap.geom.thumb_start * scale;
-    let thumb_len = (snap.geom.thumb_length * scale).max(12.0);
+    let render_geom = geometry_with_corner_gap(snap.geom, handle.offset(), corner_gap);
 
     div()
         .id(track_id)
@@ -1274,7 +1317,11 @@ fn build_scrollbar_track(
             let mut inner = down_handle.inner.borrow_mut();
             let bounds = inner.gpui_handle.bounds();
             let local_y = f32::from(event.position.y - bounds.origin.y);
-            let geom = inner.state.scrollbar_geometry();
+            let geom = geometry_with_corner_gap(
+                inner.state.scrollbar_geometry(),
+                inner.state.offset(),
+                inner.corner_gap,
+            );
 
             let on_thumb =
                 local_y >= geom.thumb_start && local_y <= geom.thumb_start + geom.thumb_length;
@@ -1309,10 +1356,10 @@ fn build_scrollbar_track(
         .child(
             div()
                 .absolute()
-                .top(px(thumb_start))
+                .top(px(render_geom.thumb_start))
                 .right(px(theme.margin_right))
                 .w(px(thumb_w))
-                .h(px(thumb_len))
+                .h(px(render_geom.thumb_length))
                 .rounded(px(theme.border_radius))
                 .bg(thumb_color),
         )

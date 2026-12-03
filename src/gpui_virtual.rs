@@ -15,7 +15,7 @@ use gpui::{
 
 use crate::gpui_ext::{
     ScrollbarLayout, ScrollbarTheme, TrackClickBehavior, build_edge_shadow,
-    compute_track_click_target, from_gpui_scroll_delta_y,
+    compute_track_click_target, from_gpui_scroll_delta_y, wheel_delta_is_nonzero,
 };
 use crate::physics::{SmoothScrollConfig, WheelDelta};
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle};
@@ -62,6 +62,7 @@ struct VirtualListInner {
     metrics: VirtualMetrics,
     edge_tracker: EdgeThresholdTracker,
     viewport_bounds: Option<Bounds<Pixels>>,
+    has_measured: bool,
     hovered: bool,
     dragging: bool,
     hover_progress: f32,
@@ -74,6 +75,10 @@ struct VirtualListInner {
 ///
 /// Manages the `O(log n)` Fenwick-tree height index (`VirtualMetrics`), smooth
 /// scroll physics, `StickToBottom`, and programmatic index navigation.
+///
+/// Internally backed by `Rc<RefCell<_>>` (zero `Entity` subscription leaks); invoke
+/// mutating methods (`set_item_count`, `scroll_to_index`) from event handlers rather than
+/// re-entrantly inside `render_item`.
 #[derive(Clone, Debug)]
 pub struct VirtualListHandle {
     inner: Rc<RefCell<VirtualListInner>>,
@@ -90,6 +95,7 @@ impl VirtualListHandle {
                 metrics,
                 edge_tracker: EdgeThresholdTracker::new(),
                 viewport_bounds: None,
+                has_measured: false,
                 hovered: false,
                 dragging: false,
                 hover_progress: 0.0,
@@ -307,10 +313,15 @@ impl VirtualListHandle {
         let prev_max = inner.state.scrollbar_geometry().max_offset;
 
         let needs_layout_sync = if vh > 0.0 {
+            inner.has_measured = true;
             inner.state.update_bounds(vh, total_h);
             (inner.state.scrollbar_geometry().max_offset - prev_max).abs() > 0.5
-        } else {
+        } else if !inner.has_measured {
+            // Wait a single frame for initial layout measurement, then stay idle if 0x0 (minimized).
+            inner.has_measured = true;
             true
+        } else {
+            false
         };
 
         let now = Instant::now();
@@ -726,7 +737,7 @@ impl RenderOnce for VirtualList {
                 }
             })
             .on_mouse_move(move |event, window, _cx| {
-                handle_vdrag_move(&move_handle, f32::from(event.position.y), window);
+                handle_vdrag_move(&move_handle, event, window);
             })
             .on_mouse_up(MouseButton::Left, move |_event, window, _cx| {
                 handle_vdrag_end(&up_handle, window);
@@ -814,14 +825,20 @@ fn handle_virtual_wheel(
     window: &mut Window,
 ) -> bool {
     let delta = from_gpui_scroll_delta_y(event.delta);
+    if !wheel_delta_is_nonzero(delta) {
+        return false;
+    }
     let mut inner = handle.inner.borrow_mut();
     let leftover = inner.state.on_wheel(delta);
     if !smooth {
         inner.state.settle_scroll();
     }
-    inner.last_tick = Some(Instant::now());
-    window.refresh();
-    leftover.abs() < f32::EPSILON
+    let consumed = leftover.abs() < f32::EPSILON;
+    if consumed {
+        inner.last_tick = Some(Instant::now());
+        window.refresh();
+    }
+    consumed
 }
 
 fn attach_virtual_shadows(
@@ -1000,7 +1017,16 @@ fn build_row_probe(handle: &VirtualListHandle, ix: usize) -> impl IntoElement {
     .size_full()
 }
 
-fn handle_vdrag_move(handle: &VirtualListHandle, pointer_y: f32, window: &mut Window) {
+fn handle_vdrag_move(
+    handle: &VirtualListHandle,
+    event: &gpui::MouseMoveEvent,
+    window: &mut Window,
+) {
+    if event.pressed_button != Some(MouseButton::Left) {
+        handle_vdrag_end(handle, window);
+        return;
+    }
+    let pointer_y = f32::from(event.position.y);
     let mut inner = handle.inner.borrow_mut();
     if !inner.dragging {
         return;

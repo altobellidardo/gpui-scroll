@@ -17,7 +17,7 @@ use gpui::{
 
 use crate::gpui_ext::{
     ScrollAreaHandle, ScrollAxis, ScrollbarLayout, ScrollbarTheme, TrackClickBehavior,
-    compute_track_click_target, step_hover,
+    compute_track_click_target, geometry_with_corner_gap, step_hover,
 };
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle, ScrollbarVisibility};
 
@@ -122,6 +122,7 @@ struct NativeScrollbarInner {
     y: NativeTrackState,
     x: NativeTrackState,
     style: ScrollbarStyle,
+    corner_gap: f32,
     last_tick: Option<Instant>,
 }
 
@@ -137,6 +138,7 @@ impl NativeScrollbarState {
                 y: NativeTrackState::default(),
                 x: NativeTrackState::default(),
                 style: ScrollbarStyle::default(),
+                corner_gap: 0.0,
                 last_tick: None,
             })),
         }
@@ -265,6 +267,10 @@ impl ScrollbarWrapper {
         axis: ScrollAxis,
         child: impl IntoElement,
     ) -> Self {
+        // Default to `size_full()` so `.with_scrollbar(...)` never collapses in flex
+        // layouts; callers can still override width/height via `Styled` methods.
+        let mut default_box = div().size_full();
+        let default_style = std::mem::take(default_box.style());
         Self {
             id: id.into(),
             handle,
@@ -272,7 +278,7 @@ impl ScrollbarWrapper {
             layout: ScrollbarLayout::Overlay,
             track_click: TrackClickBehavior::Jump,
             theme: ScrollbarTheme::default(),
-            style: StyleRefinement::default(),
+            style: default_style,
             child: child.into_any_element(),
         }
     }
@@ -365,6 +371,7 @@ impl RenderOnce for ScrollbarWrapper {
         } else {
             0.0
         };
+        state.inner.borrow_mut().corner_gap = corner_gap;
 
         let mut content_box = div().size_full().min_h_0().min_w_0();
         if self.layout == ScrollbarLayout::Reserved {
@@ -390,6 +397,10 @@ impl RenderOnce for ScrollbarWrapper {
             .min_h_0()
             .min_w_0()
             .on_mouse_move(move |event, window, _cx| {
+                if event.pressed_button != Some(MouseButton::Left) {
+                    handle_native_drag_end(&move_state, window);
+                    return;
+                }
                 handle_native_drag_move(
                     &move_state,
                     &move_handle,
@@ -452,8 +463,9 @@ fn handle_native_drag_move(
     let mut next_x = -f32::from(cur_off.x);
     let mut next_y = -f32::from(cur_off.y);
 
+    let gap = inner.corner_gap;
     if inner.y.dragging {
-        let vh = f32::from(bounds.size.height).max(0.0);
+        let vh = (f32::from(bounds.size.height) - gap).max(0.0);
         let max_y = f32::from(max_off.height).max(0.0);
         let geom = ScrollbarGeometry::compute(next_y, vh, vh + max_y, &inner.style);
         let dy = pointer_y - inner.y.drag_start_pos;
@@ -462,7 +474,7 @@ fn handle_native_drag_move(
     }
 
     if inner.x.dragging {
-        let vw = f32::from(bounds.size.width).max(0.0);
+        let vw = (f32::from(bounds.size.width) - gap).max(0.0);
         let max_x = f32::from(max_off.width).max(0.0);
         let geom = ScrollbarGeometry::compute(next_x, vw, vw + max_x, &inner.style);
         let dx = pointer_x - inner.x.drag_start_pos;
@@ -536,13 +548,7 @@ fn build_native_track_y(
     let down_state = state.clone();
     let down_handle = gpui_handle.clone();
 
-    let scale = if corner_gap > 0.0 && snap.geom.track_length > corner_gap {
-        (snap.geom.track_length - corner_gap) / snap.geom.track_length
-    } else {
-        1.0
-    };
-    let thumb_start = snap.geom.thumb_start * scale;
-    let thumb_len = (snap.geom.thumb_length * scale).max(12.0);
+    let render_geom = geometry_with_corner_gap(snap.geom, snap.track.last_offset, corner_gap);
 
     div()
         .id(track_id)
@@ -567,7 +573,7 @@ fn build_native_track_y(
             let cur_off = down_handle.offset();
             let cur_x = -f32::from(cur_off.x);
             let mut cur_y = (-f32::from(cur_off.y)).max(0.0);
-            let vh = f32::from(bounds.size.height).max(0.0);
+            let vh = (f32::from(bounds.size.height) - inner.corner_gap).max(0.0);
             let max_y = f32::from(max_off.height).max(0.0);
             let geom = ScrollbarGeometry::compute(cur_y, vh, vh + max_y, &inner.style);
             let local_y = f32::from(event.position.y - bounds.origin.y);
@@ -591,10 +597,10 @@ fn build_native_track_y(
         .child(
             div()
                 .absolute()
-                .top(px(thumb_start))
+                .top(px(render_geom.thumb_start))
                 .right(px(theme.margin_right))
                 .w(px(thumb_w))
-                .h(px(thumb_len))
+                .h(px(render_geom.thumb_length))
                 .rounded(px(theme.border_radius))
                 .bg(thumb_color),
         )
@@ -614,13 +620,7 @@ fn build_native_track_x(
     let down_state = state.clone();
     let down_handle = gpui_handle.clone();
 
-    let scale = if corner_gap > 0.0 && snap.geom.track_length > corner_gap {
-        (snap.geom.track_length - corner_gap) / snap.geom.track_length
-    } else {
-        1.0
-    };
-    let thumb_start = snap.geom.thumb_start * scale;
-    let thumb_len = (snap.geom.thumb_length * scale).max(12.0);
+    let render_geom = geometry_with_corner_gap(snap.geom, snap.track.last_offset, corner_gap);
 
     div()
         .id(track_id)
@@ -645,7 +645,7 @@ fn build_native_track_x(
             let cur_off = down_handle.offset();
             let mut cur_x = (-f32::from(cur_off.x)).max(0.0);
             let cur_y = -f32::from(cur_off.y);
-            let vw = f32::from(bounds.size.width).max(0.0);
+            let vw = (f32::from(bounds.size.width) - inner.corner_gap).max(0.0);
             let max_x = f32::from(max_off.width).max(0.0);
             let geom = ScrollbarGeometry::compute(cur_x, vw, vw + max_x, &inner.style);
             let local_x = f32::from(event.position.x - bounds.origin.x);
@@ -669,9 +669,9 @@ fn build_native_track_x(
         .child(
             div()
                 .absolute()
-                .left(px(thumb_start))
+                .left(px(render_geom.thumb_start))
                 .bottom(px(theme.margin_right))
-                .w(px(thumb_len))
+                .w(px(render_geom.thumb_length))
                 .h(px(thumb_h))
                 .rounded(px(theme.border_radius))
                 .bg(thumb_color),
