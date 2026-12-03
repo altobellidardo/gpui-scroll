@@ -13,7 +13,10 @@ use gpui::{
     StyleRefinement, Styled, Window, canvas, div, hsla, px, rgb,
 };
 
-use crate::gpui_ext::{ScrollbarTheme, build_edge_shadow, from_gpui_scroll_delta_y};
+use crate::gpui_ext::{
+    ScrollbarLayout, ScrollbarTheme, TrackClickBehavior, build_edge_shadow,
+    compute_track_click_target, from_gpui_scroll_delta_y,
+};
 use crate::physics::{SmoothScrollConfig, WheelDelta};
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle};
 use crate::state::{EdgeThresholdTracker, ScrollChaining, ScrollState, StickToBottom};
@@ -411,6 +414,8 @@ pub struct VirtualList {
     overscan: usize,
     smooth: bool,
     overlay_scrollbar: bool,
+    layout: ScrollbarLayout,
+    track_click: TrackClickBehavior,
     scroll_shadows: bool,
     shadow_color: Hsla,
     shadow_height: f32,
@@ -443,6 +448,8 @@ impl VirtualList {
             overscan: 4,
             smooth: true,
             overlay_scrollbar: true,
+            layout: ScrollbarLayout::Overlay,
+            track_click: TrackClickBehavior::Jump,
             scroll_shadows: false,
             shadow_color: hsla(0.0, 0.0, 0.0, 0.55),
             shadow_height: 32.0,
@@ -484,6 +491,63 @@ impl VirtualList {
     #[must_use]
     pub const fn scrollbar_theme(mut self, theme: ScrollbarTheme) -> Self {
         self.theme = theme;
+        self
+    }
+
+    /// Selects whether the scrollbar floats (`Overlay`) or reserves a gutter (`Reserved`).
+    #[must_use]
+    pub const fn scrollbar_layout(mut self, layout: ScrollbarLayout) -> Self {
+        self.layout = layout;
+        self
+    }
+
+    /// Controls track-click behavior (`Jump` to click or `Page` up/down).
+    #[must_use]
+    pub const fn track_click(mut self, behavior: TrackClickBehavior) -> Self {
+        self.track_click = behavior;
+        self
+    }
+
+    /// Tailwind-style shortcut: sets idle and hover scrollbar thickness in pixels.
+    #[must_use]
+    pub const fn scrollbar_w(mut self, idle: f32, hover: f32) -> Self {
+        self.theme.thickness = idle;
+        self.theme.hover_thickness = hover;
+        self
+    }
+
+    /// Tailwind-style shortcut: sets the scrollbar thumb color.
+    #[must_use]
+    pub const fn scrollbar_thumb(mut self, color: Hsla) -> Self {
+        self.theme.thumb_color = color;
+        self
+    }
+
+    /// Tailwind-style shortcut: sets the scrollbar track background color.
+    #[must_use]
+    pub const fn scrollbar_track(mut self, color: Hsla) -> Self {
+        self.theme.track_color = color;
+        self
+    }
+
+    /// Tailwind-style shortcut: sets the scrollbar thumb border radius in pixels.
+    #[must_use]
+    pub const fn scrollbar_rounded(mut self, radius: f32) -> Self {
+        self.theme.border_radius = radius;
+        self
+    }
+
+    /// Tailwind-style shortcut: enables or disables auto-hide when idle.
+    #[must_use]
+    pub const fn scrollbar_auto_hide(mut self, auto_hide: bool) -> Self {
+        self.theme.always_visible = !auto_hide;
+        self
+    }
+
+    /// Tailwind-style shortcut: sets the margin between the thumb and container edge.
+    #[must_use]
+    pub const fn scrollbar_margin(mut self, margin: f32) -> Self {
+        self.theme.margin_right = margin;
         self
     }
 
@@ -613,12 +677,18 @@ impl RenderOnce for VirtualList {
             window,
         );
 
+        let show_scrollbar = self.overlay_scrollbar && snap.geom.is_scrollable();
+        let right_gutter = if show_scrollbar && self.layout == ScrollbarLayout::Reserved {
+            self.theme.track_hit_width
+        } else {
+            0.0
+        };
         let sticky = resolve_sticky_header(&self.handle, &snap, &self.sticky_headers);
-        let viewport_probe = build_viewport_probe(&self.handle);
         let (rendered_rows, sticky_element) = render_virtual_rows(
             &self.handle,
             &snap.item_offsets,
             sticky,
+            right_gutter,
             self.render_item.as_ref(),
             window,
             cx,
@@ -664,12 +734,9 @@ impl RenderOnce for VirtualList {
             .on_mouse_up_out(MouseButton::Left, move |_event, window, _cx| {
                 handle_vdrag_end(&up_out_handle, window);
             })
-            .child(viewport_probe)
-            .children(rendered_rows);
-
-        if let Some(sticky_el) = sticky_element {
-            wrapper = wrapper.child(sticky_el);
-        }
+            .child(build_viewport_probe(&self.handle))
+            .children(rendered_rows)
+            .children(sticky_element);
 
         if self.scroll_shadows && snap.geom.is_scrollable() {
             wrapper = attach_virtual_shadows(
@@ -681,7 +748,7 @@ impl RenderOnce for VirtualList {
             );
         }
 
-        if self.overlay_scrollbar && snap.geom.is_scrollable() {
+        if show_scrollbar {
             let badge_text = if snap.dragging {
                 self.drag_badge.as_ref().map(|f| f(snap.top_index))
             } else {
@@ -692,6 +759,7 @@ impl RenderOnce for VirtualList {
                 &self.handle,
                 &snap,
                 self.theme,
+                self.track_click,
                 &self.markers,
                 badge_text,
             ));
@@ -705,6 +773,7 @@ fn render_virtual_rows(
     handle: &VirtualListHandle,
     item_offsets: &[(usize, f32)],
     sticky: Option<crate::virtual_list::StickyHeaderLayout>,
+    right_gutter: f32,
     render_item: &dyn Fn(usize, &mut Window, &mut App) -> AnyElement,
     window: &mut Window,
     cx: &mut App,
@@ -719,7 +788,7 @@ fn render_virtual_rows(
                 .absolute()
                 .top(px(top))
                 .left_0()
-                .right_0()
+                .right(px(right_gutter))
                 .child(div().relative().w_full().child(row_probe).child(content))
                 .into_any_element()
         })
@@ -731,7 +800,7 @@ fn render_virtual_rows(
             .absolute()
             .top(px(s.top_offset.round()))
             .left_0()
-            .right_0()
+            .right(px(right_gutter))
             .child(content)
     });
 
@@ -959,6 +1028,7 @@ fn build_virtual_scrollbar(
     handle: &VirtualListHandle,
     snap: &VirtualSnapshot,
     theme: ScrollbarTheme,
+    track_click: TrackClickBehavior,
     markers: &[ScrollbarMarker],
     badge_text: Option<SharedString>,
 ) -> impl IntoElement {
@@ -991,23 +1061,7 @@ fn build_virtual_scrollbar(
     let down_handle = handle.clone();
 
     let track_h = snap.geom.track_length.max(1.0);
-    let marker_elements: Vec<AnyElement> = markers
-        .iter()
-        .filter(|m| m.position.is_finite())
-        .map(|m| {
-            let pos = m.position.clamp(0.0, 1.0);
-            let y = pos * (track_h - m.height.max(1.0)).max(0.0);
-            div()
-                .absolute()
-                .top(px(y))
-                .right(px(theme.margin_right))
-                .w(px(theme.hover_thickness))
-                .h(px(m.height.max(1.0)))
-                .rounded_sm()
-                .bg(m.color)
-                .into_any_element()
-        })
-        .collect();
+    let marker_elements = build_track_markers(markers, track_h, theme);
 
     div()
         .id(track_id)
@@ -1035,17 +1089,30 @@ fn build_virtual_scrollbar(
                 local_y >= geom.thumb_start && local_y <= geom.thumb_start + geom.thumb_length;
 
             if !on_thumb {
-                let desired_thumb_start = local_y - geom.thumb_length * 0.5;
-                let delta_px = desired_thumb_start - geom.thumb_start;
-                let scroll_delta = geom.scroll_delta_for_drag(delta_px);
-                let target = (inner.state.offset() + scroll_delta).clamp(0.0, geom.max_offset);
-                inner.state.jump_to(target);
+                let vh = inner
+                    .viewport_bounds
+                    .map_or(400.0, |b| f32::from(b.size.height));
+                let target = compute_track_click_target(
+                    local_y,
+                    inner.state.offset(),
+                    vh,
+                    geom,
+                    track_click,
+                );
+                if track_click == TrackClickBehavior::Page {
+                    inner.state.scroll_to(target);
+                } else {
+                    inner.state.jump_to(target);
+                }
             }
 
-            inner.dragging = true;
-            inner.drag_start_y = f32::from(event.position.y);
-            inner.drag_start_offset = inner.state.offset();
-            inner.state.visibility_mut().set_dragging(true);
+            if on_thumb || track_click == TrackClickBehavior::Jump {
+                inner.dragging = true;
+                inner.drag_start_y = f32::from(event.position.y);
+                inner.drag_start_offset = inner.state.offset();
+                inner.state.visibility_mut().set_dragging(true);
+            }
+            inner.last_tick = Some(Instant::now());
             window.refresh();
         })
         .children(marker_elements)
@@ -1060,6 +1127,30 @@ fn build_virtual_scrollbar(
                 .rounded(px(theme.border_radius))
                 .bg(thumb_color),
         )
+}
+
+fn build_track_markers(
+    markers: &[ScrollbarMarker],
+    track_h: f32,
+    theme: ScrollbarTheme,
+) -> Vec<AnyElement> {
+    markers
+        .iter()
+        .filter(|m| m.position.is_finite())
+        .map(|m| {
+            let pos = m.position.clamp(0.0, 1.0);
+            let y = pos * (track_h - m.height.max(1.0)).max(0.0);
+            div()
+                .absolute()
+                .top(px(y))
+                .right(px(theme.margin_right))
+                .w(px(theme.hover_thickness))
+                .h(px(m.height.max(1.0)))
+                .rounded_sm()
+                .bg(m.color)
+                .into_any_element()
+        })
+        .collect()
 }
 
 fn build_drag_badge(

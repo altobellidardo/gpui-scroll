@@ -159,6 +159,7 @@ impl ScrollPhysics {
     }
 
     /// Converts a [`WheelDelta`] into pixels using the current configuration.
+    #[inline]
     #[must_use]
     pub fn delta_to_pixels(&self, delta: WheelDelta) -> f32 {
         let px = match delta {
@@ -171,6 +172,7 @@ impl ScrollPhysics {
     /// Applies a wheel delta and returns any unconsumed overflow delta (useful for nested scroll chaining).
     ///
     /// Immediately interrupts any in-flight programmatic `scroll_to` tween so wheel input stays 100% responsive.
+    #[inline]
     pub fn apply_wheel(&mut self, delta: WheelDelta) -> f32 {
         if self.tween.take().is_some() {
             self.target = self.current;
@@ -185,6 +187,7 @@ impl ScrollPhysics {
     /// Advances the smooth scroll animation by `dt_secs`.
     ///
     /// Returns `true` if the animation is still active and another frame should be requested.
+    #[inline]
     pub fn step(&mut self, dt_secs: f32) -> bool {
         if !dt_secs.is_finite() {
             return self.is_animating();
@@ -194,7 +197,8 @@ impl ScrollPhysics {
         if let Some(mut tween) = self.tween {
             tween.elapsed += dt;
             let t = (tween.elapsed / tween.duration).clamp(0.0, 1.0);
-            let eased = 1.0 - (1.0 - t).powi(3); // ease_out_cubic
+            let inv = 1.0 - t;
+            let eased = 1.0 - inv * inv * inv; // ease_out_cubic
             self.current = tween.start + (self.target - tween.start) * eased;
             if t >= 1.0 {
                 self.current = self.target;
@@ -216,7 +220,8 @@ impl ScrollPhysics {
             return false;
         }
 
-        let factor = 1.0 - 0.5_f32.powf(dt / self.config.smoothing_half_life_secs);
+        // `0.5^x == 2^(-x)`: `exp2` avoids general-base `powf` overhead while remaining exact.
+        let factor = 1.0 - (-dt / self.config.smoothing_half_life_secs).exp2();
         self.current += diff * factor;
 
         if (self.target - self.current).abs() <= self.config.stop_epsilon {
@@ -228,6 +233,7 @@ impl ScrollPhysics {
     }
 
     /// Returns `true` if `current` has not yet settled on `target`.
+    #[inline]
     #[must_use]
     pub fn is_animating(&self) -> bool {
         self.tween.is_some() || (self.target - self.current).abs() > self.config.stop_epsilon

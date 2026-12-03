@@ -17,7 +17,7 @@
 
 ---
 
-> **Status:** `v0.4.0` is live! Includes **`ScrollArea`** (vertical, horizontal & 2D scroll with `Shift + Wheel`, keyboard navigation, customizable overlay scrollbars, edge shadows), **`VirtualList`** (100k+ variable-height rows, sticky section headers, scroll snap, drag badges, track markers, infinite scroll), and **`timeline`** (zero-dependency Scroll-Driven Animations). See [Roadmap](ROADMAP.md) for `v0.5` & `v1.0`.
+> **Status:** `v0.5.0` is live! Includes one-line **`ScrollableExt`** (`.with_scrollbar(&handle)` directly on native `gpui::ScrollHandle` and `UniformListScrollHandle`), **`ScrollbarLayout::Overlay | Reserved`**, **`TrackClickBehavior::Jump | Page`**, 2D corner gap, Tailwind-style shortcuts, **`ScrollArea`**, **`VirtualList`** (100k–1M+ variable-height rows in ~130 ns/frame), and **`timeline`** (Scroll-Driven Animations). See [Roadmap](ROADMAP.md) for `v1.0`.
 
 ## Why `gpui-scroll`?
 
@@ -37,7 +37,25 @@ Add `gpui-scroll` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gpui-scroll = "0.4"
+gpui-scroll = "0.5"
+```
+
+### 0. One-Line Drop-In on Native `gpui::ScrollHandle` / `UniformListScrollHandle`
+
+```rust,ignore
+use gpui_scroll::{ScrollableExt, ScrollbarLayout, TrackClickBehavior};
+
+div()
+    .id("my-list")
+    .size_full()
+    .overflow_y_scroll()
+    .track_scroll(&self.scroll_handle)
+    .children(rows)
+    .with_scrollbar("my-list-sb", &self.scroll_handle)
+    .scrollbar_w(6.0, 10.0)
+    .scrollbar_rounded(999.0)
+    .scrollbar_layout(ScrollbarLayout::Reserved)
+    .track_click(TrackClickBehavior::Page)
 ```
 
 ### 1. GPUI `ScrollArea` (Smooth Scroll + Overlay Scrollbar)

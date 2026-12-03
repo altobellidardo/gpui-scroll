@@ -75,6 +75,11 @@ Goal: Bring CSS Scroll-Driven Animations (`scroll()` / `view()`) to native GPUI 
 
 Goal: Harden edge cases, benchmark hot paths, and ensure smooth adoption across the GPUI ecosystem.
 
+- [ ] Extension trait on `Div` / `Stateful<Div>` (e.g. `.with_scrollbar(&handle)` / `.vertical_scrollbar(&handle)`) supporting native `gpui::ScrollHandle` and `UniformListScrollHandle`
+- [ ] Scrollbar layout modes: **Overlay** (floating, zero layout shift) vs. **Reserved space** (dedicated gutter so scrollbars never cover text or buttons)
+- [ ] Corner gap for dual-axis (`ScrollAxis::Both`) scrollbars so vertical and horizontal tracks never overlap
+- [ ] Optional page-up / page-down mode on track click (in addition to direct jump)
+- [ ] Tailwind-style direct scrollbar utility methods (`.scrollbar_w(...)`, `.scrollbar_thumb(...)`, `.scrollbar_rounded(...)`, `.scrollbar_auto_hide(...)`) in addition to `ScrollbarTheme`
 - [ ] Criterion benchmarks for `VirtualMetrics` (10k, 100k, 1M items) and `ScrollPhysics`
 - [ ] Compatibility testing with community GPUI forks (`gpui-ce`, `gpui-wgpu`)
 - [ ] Theme integration helpers (easy wiring with `gpui-component` / `gpui-kit` color tokens)

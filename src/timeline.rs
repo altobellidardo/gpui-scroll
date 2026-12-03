@@ -29,6 +29,7 @@ pub enum Easing {
 
 impl Easing {
     /// Evaluates the easing curve at `t` (clamped to `0.0..=1.0`).
+    #[inline]
     #[must_use]
     pub fn apply(self, t: f32) -> f32 {
         if !t.is_finite() {
@@ -38,21 +39,29 @@ impl Easing {
         match self {
             Self::Linear => x,
             Self::EaseInQuad => x * x,
-            Self::EaseOutQuad => 1.0 - (1.0 - x) * (1.0 - x),
+            Self::EaseOutQuad => {
+                let inv = 1.0 - x;
+                1.0 - inv * inv
+            }
             Self::EaseInOutQuad => {
                 if x < 0.5 {
                     2.0 * x * x
                 } else {
-                    1.0 - (-2.0 * x + 2.0).powi(2) * 0.5
+                    let u = -2.0 * x + 2.0;
+                    1.0 - (u * u) * 0.5
                 }
             }
             Self::EaseInCubic => x * x * x,
-            Self::EaseOutCubic => 1.0 - (1.0 - x).powi(3),
+            Self::EaseOutCubic => {
+                let inv = 1.0 - x;
+                1.0 - inv * inv * inv
+            }
             Self::EaseInOutCubic => {
                 if x < 0.5 {
                     4.0 * x * x * x
                 } else {
-                    1.0 - (-2.0 * x + 2.0).powi(3) * 0.5
+                    let u = -2.0 * x + 2.0;
+                    1.0 - (u * u * u) * 0.5
                 }
             }
         }
@@ -60,6 +69,7 @@ impl Easing {
 }
 
 /// Linearly interpolates between `from` and `to` using `t` (`0.0..=1.0`).
+#[inline]
 #[must_use]
 pub fn lerp(from: f32, to: f32, t: f32) -> f32 {
     if !from.is_finite() || !to.is_finite() || !t.is_finite() {
@@ -129,6 +139,7 @@ impl ScrollTimeline {
     }
 
     /// Returns the normalized progress (`0.0..=1.0`) across `range`.
+    #[inline]
     #[must_use]
     pub fn progress(&self, range: &ScrollRange) -> f32 {
         if self.reduced_motion {
@@ -148,12 +159,14 @@ impl ScrollTimeline {
     }
 
     /// Returns eased progress (`0.0..=1.0`) across `range`.
+    #[inline]
     #[must_use]
     pub fn eased(&self, range: &ScrollRange, easing: Easing) -> f32 {
         easing.apply(self.progress(range))
     }
 
     /// Maps `range` into `output.start..=output.end` with the given `easing`.
+    #[inline]
     #[must_use]
     pub fn map(&self, range: &ScrollRange, output: Range<f32>, easing: Easing) -> f32 {
         lerp(output.start, output.end, self.eased(range, easing))
@@ -221,6 +234,7 @@ impl ViewTimeline {
     }
 
     /// Computes normalized progress (`0.0..=1.0`) for the requested [`ViewRange`].
+    #[inline]
     #[must_use]
     pub fn progress(&self, range: ViewRange) -> f32 {
         if self.reduced_motion {
@@ -257,12 +271,14 @@ impl ViewTimeline {
     }
 
     /// Computes eased progress (`0.0..=1.0`) for `range`.
+    #[inline]
     #[must_use]
     pub fn eased(&self, range: ViewRange, easing: Easing) -> f32 {
         easing.apply(self.progress(range))
     }
 
     /// Maps `range` into `output.start..=output.end` using `easing`.
+    #[inline]
     #[must_use]
     pub fn map(&self, range: ViewRange, output: Range<f32>, easing: Easing) -> f32 {
         lerp(output.start, output.end, self.eased(range, easing))
@@ -270,14 +286,26 @@ impl ViewTimeline {
 
     /// Convenience helper for symmetric entry/exit opacity: fades in during `Entry`,
     /// holds `1.0` across the `Contain` resting phase, and fades out during `Exit`.
+    #[inline]
     #[must_use]
     pub fn entry_exit_opacity(&self, easing: Easing) -> f32 {
-        let entry = self.eased(ViewRange::Entry, easing);
-        let exit = self.eased(ViewRange::Exit, easing);
+        if self.reduced_motion {
+            return 1.0;
+        }
+        if self.viewport_height <= 0.0 || self.item_height <= 0.0 {
+            return 0.0;
+        }
+        let inv_h = 1.0 / self.item_height;
+        let enter_start = self.item_top - self.viewport_height;
+        let entry_raw = ((self.scroll_offset - enter_start) * inv_h).clamp(0.0, 1.0);
+        let exit_raw = ((self.scroll_offset - self.item_top) * inv_h).clamp(0.0, 1.0);
+        let entry = easing.apply(entry_raw);
+        let exit = easing.apply(exit_raw);
         (entry * (1.0 - exit)).clamp(0.0, 1.0)
     }
 }
 
+#[inline]
 fn normalize_range(value: f32, start: f32, end: f32) -> f32 {
     if !value.is_finite() || !start.is_finite() || !end.is_finite() {
         return 0.0;

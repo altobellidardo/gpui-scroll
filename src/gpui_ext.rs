@@ -17,7 +17,7 @@ use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle};
 use crate::state::{ScrollChaining, ScrollState, StickToBottom};
 use crate::timeline::ScrollTimeline;
 
-/// Scrollable axes supported by [`ScrollArea`].
+/// Scrollable axes supported by [`ScrollArea`] and [`crate::ScrollbarWrapper`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ScrollAxis {
     /// Vertical scrolling only (default).
@@ -30,13 +30,34 @@ pub enum ScrollAxis {
 }
 
 impl ScrollAxis {
-    const fn allows_y(self) -> bool {
+    pub(crate) const fn allows_y(self) -> bool {
         matches!(self, Self::Vertical | Self::Both)
     }
 
-    const fn allows_x(self) -> bool {
+    pub(crate) const fn allows_x(self) -> bool {
         matches!(self, Self::Horizontal | Self::Both)
     }
+}
+
+/// Controls how scrollbars are positioned relative to the scrollable content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScrollbarLayout {
+    /// Scrollbars float above the content with zero layout shift (default).
+    #[default]
+    Overlay,
+    /// Reserves a dedicated gutter equal to `theme.track_hit_width` so scrollbars
+    /// never overlap text or interactive buttons.
+    Reserved,
+}
+
+/// Controls what happens when the user clicks on the empty scrollbar track outside the thumb.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TrackClickBehavior {
+    /// Jump directly so the thumb centers on the clicked position (default).
+    #[default]
+    Jump,
+    /// Step one viewport page up/down (or left/right) toward the clicked position.
+    Page,
 }
 
 /// Converts a GPUI [`gpui::ScrollDelta`] along the vertical axis into a [`WheelDelta`].
@@ -232,6 +253,13 @@ impl ScrollbarTheme {
     #[must_use]
     pub const fn with_always_visible(mut self, always_visible: bool) -> Self {
         self.always_visible = always_visible;
+        self
+    }
+
+    /// Sets the margin (in pixels) between the thumb and the container edge.
+    #[must_use]
+    pub const fn margin(mut self, margin: f32) -> Self {
+        self.margin_right = margin;
         self
     }
 }
@@ -506,7 +534,7 @@ impl ScrollAreaHandle {
     }
 }
 
-fn step_hover(progress: &mut f32, active: bool, step: f32) -> bool {
+pub(crate) fn step_hover(progress: &mut f32, active: bool, step: f32) -> bool {
     let target = if active { 1.0_f32 } else { 0.0_f32 };
     let diff = target - *progress;
     if diff.abs() <= 0.01 {
@@ -515,6 +543,32 @@ fn step_hover(progress: &mut f32, active: bool, step: f32) -> bool {
     } else {
         *progress += diff.signum() * diff.abs().min(step);
         true
+    }
+}
+
+pub(crate) fn compute_track_click_target(
+    local_pos: f32,
+    current_offset: f32,
+    viewport_size: f32,
+    geom: ScrollbarGeometry,
+    behavior: TrackClickBehavior,
+) -> f32 {
+    match behavior {
+        TrackClickBehavior::Jump => {
+            let desired_thumb_start = local_pos - geom.thumb_length * 0.5;
+            let delta_px = desired_thumb_start - geom.thumb_start;
+            let scroll_delta = geom.scroll_delta_for_drag(delta_px);
+            (current_offset + scroll_delta).clamp(0.0, geom.max_offset)
+        }
+        TrackClickBehavior::Page => {
+            let page = (viewport_size * 0.85).max(32.0);
+            let dir = if local_pos < geom.thumb_start {
+                -1.0
+            } else {
+                1.0
+            };
+            (current_offset + dir * page).clamp(0.0, geom.max_offset)
+        }
     }
 }
 
@@ -546,6 +600,8 @@ pub struct ScrollArea {
     axis: ScrollAxis,
     smooth: bool,
     overlay_scrollbar: bool,
+    layout: ScrollbarLayout,
+    track_click: TrackClickBehavior,
     scroll_shadows: bool,
     shadow_color: Hsla,
     shadow_height: f32,
@@ -566,6 +622,8 @@ impl ScrollArea {
             axis: ScrollAxis::Vertical,
             smooth: true,
             overlay_scrollbar: true,
+            layout: ScrollbarLayout::Overlay,
+            track_click: TrackClickBehavior::Jump,
             scroll_shadows: false,
             shadow_color: hsla(0.0, 0.0, 0.0, 0.55),
             shadow_height: 32.0,
@@ -631,6 +689,63 @@ impl ScrollArea {
     #[must_use]
     pub const fn scrollbar_theme(mut self, theme: ScrollbarTheme) -> Self {
         self.theme = theme;
+        self
+    }
+
+    /// Selects whether scrollbars float (`Overlay`) or reserve a gutter (`Reserved`).
+    #[must_use]
+    pub const fn scrollbar_layout(mut self, layout: ScrollbarLayout) -> Self {
+        self.layout = layout;
+        self
+    }
+
+    /// Controls track-click behavior (`Jump` to click or `Page` up/down).
+    #[must_use]
+    pub const fn track_click(mut self, behavior: TrackClickBehavior) -> Self {
+        self.track_click = behavior;
+        self
+    }
+
+    /// Tailwind-style shortcut: sets idle and hover scrollbar thickness in pixels.
+    #[must_use]
+    pub const fn scrollbar_w(mut self, idle: f32, hover: f32) -> Self {
+        self.theme.thickness = idle;
+        self.theme.hover_thickness = hover;
+        self
+    }
+
+    /// Tailwind-style shortcut: sets the scrollbar thumb color.
+    #[must_use]
+    pub const fn scrollbar_thumb(mut self, color: Hsla) -> Self {
+        self.theme.thumb_color = color;
+        self
+    }
+
+    /// Tailwind-style shortcut: sets the scrollbar track background color.
+    #[must_use]
+    pub const fn scrollbar_track(mut self, color: Hsla) -> Self {
+        self.theme.track_color = color;
+        self
+    }
+
+    /// Tailwind-style shortcut: sets the scrollbar thumb border radius in pixels.
+    #[must_use]
+    pub const fn scrollbar_rounded(mut self, radius: f32) -> Self {
+        self.theme.border_radius = radius;
+        self
+    }
+
+    /// Tailwind-style shortcut: enables or disables auto-hide when idle.
+    #[must_use]
+    pub const fn scrollbar_auto_hide(mut self, auto_hide: bool) -> Self {
+        self.theme.always_visible = !auto_hide;
+        self
+    }
+
+    /// Tailwind-style shortcut: sets the margin between the thumb and container edge.
+    #[must_use]
+    pub const fn scrollbar_margin(mut self, margin: f32) -> Self {
+        self.theme.margin_right = margin;
         self
     }
 
@@ -700,7 +815,23 @@ impl RenderOnce for ScrollArea {
             })
             .children(self.children);
 
+        let show_y = self.overlay_scrollbar && axis.allows_y() && snap.y.geom.is_scrollable();
+        let show_x = self.overlay_scrollbar && axis.allows_x() && snap.x.geom.is_scrollable();
+        let corner_gap = if show_y && show_x {
+            theme.track_hit_width
+        } else {
+            0.0
+        };
+
         let mut inner_viewport = div().id(self.id).size_full().track_scroll(&gpui_handle);
+        if self.layout == ScrollbarLayout::Reserved {
+            if show_y {
+                inner_viewport = inner_viewport.pr(px(theme.track_hit_width));
+            }
+            if show_x {
+                inner_viewport = inner_viewport.pb(px(theme.track_hit_width));
+            }
+        }
         inner_viewport = match axis {
             ScrollAxis::Vertical => inner_viewport.overflow_y_scroll(),
             ScrollAxis::Horizontal => inner_viewport.overflow_x_scroll(),
@@ -726,34 +857,53 @@ impl RenderOnce for ScrollArea {
             .child(inner_viewport);
 
         if self.scroll_shadows && axis.allows_y() && snap.y.geom.is_scrollable() {
-            let offset = self.handle.offset();
-            let dist_bottom = self.handle.distance_from_bottom();
-            let h = self.shadow_height.max(1.0);
-            if offset > 0.5 {
-                let top_alpha = (offset / h).clamp(0.0, 1.0);
-                wrapper = wrapper.child(build_edge_shadow(true, h, self.shadow_color, top_alpha));
-            }
-            if dist_bottom > 0.5 {
-                let bottom_alpha = (dist_bottom / h).clamp(0.0, 1.0);
-                wrapper =
-                    wrapper.child(build_edge_shadow(false, h, self.shadow_color, bottom_alpha));
-            }
+            wrapper =
+                attach_area_shadows(wrapper, &self.handle, self.shadow_height, self.shadow_color);
         }
 
-        if self.overlay_scrollbar && axis.allows_y() && snap.y.geom.is_scrollable() {
-            wrapper = wrapper.child(build_scrollbar_track(track_id, &self.handle, snap.y, theme));
+        if show_y {
+            wrapper = wrapper.child(build_scrollbar_track(
+                track_id,
+                &self.handle,
+                snap.y,
+                theme,
+                self.track_click,
+                corner_gap,
+            ));
         }
-        if self.overlay_scrollbar && axis.allows_x() && snap.x.geom.is_scrollable() {
+        if show_x {
             wrapper = wrapper.child(build_horizontal_track(
                 track_x_id,
                 &self.handle,
                 snap.x,
                 theme,
+                self.track_click,
+                corner_gap,
             ));
         }
 
         wrapper
     }
+}
+
+fn attach_area_shadows(
+    mut wrapper: gpui::Div,
+    handle: &ScrollAreaHandle,
+    shadow_height: f32,
+    shadow_color: Hsla,
+) -> gpui::Div {
+    let offset = handle.offset();
+    let dist_bottom = handle.distance_from_bottom();
+    let h = shadow_height.max(1.0);
+    if offset > 0.5 {
+        let top_alpha = (offset / h).clamp(0.0, 1.0);
+        wrapper = wrapper.child(build_edge_shadow(true, h, shadow_color, top_alpha));
+    }
+    if dist_bottom > 0.5 {
+        let bottom_alpha = (dist_bottom / h).clamp(0.0, 1.0);
+        wrapper = wrapper.child(build_edge_shadow(false, h, shadow_color, bottom_alpha));
+    }
+    wrapper
 }
 
 fn handle_area_wheel(
@@ -893,6 +1043,8 @@ fn build_horizontal_track(
     handle: &ScrollAreaHandle,
     snap: AxisSnapshot,
     theme: ScrollbarTheme,
+    track_click: TrackClickBehavior,
+    corner_gap: f32,
 ) -> impl IntoElement {
     let effective_opacity = if theme.always_visible {
         1.0
@@ -921,11 +1073,20 @@ fn build_horizontal_track(
     let hover_handle = handle.clone();
     let down_handle = handle.clone();
 
+    // Scale thumb position & length cleanly when corner_gap reserves the bottom-right corner.
+    let scale = if corner_gap > 0.0 && snap.geom.track_length > corner_gap {
+        (snap.geom.track_length - corner_gap) / snap.geom.track_length
+    } else {
+        1.0
+    };
+    let thumb_start = snap.geom.thumb_start * scale;
+    let thumb_len = (snap.geom.thumb_length * scale).max(12.0);
+
     div()
         .id(track_id)
         .absolute()
         .left_0()
-        .right_0()
+        .right(px(corner_gap))
         .bottom_0()
         .h(px(theme.track_hit_width))
         .bg(track_color)
@@ -945,26 +1106,37 @@ fn build_horizontal_track(
             let on_thumb =
                 local_x >= geom.thumb_start && local_x <= geom.thumb_start + geom.thumb_length;
             if !on_thumb {
-                let desired = local_x - geom.thumb_length * 0.5;
-                let scroll_delta = geom.scroll_delta_for_drag(desired - geom.thumb_start);
-                let target = (inner.state_x.offset() + scroll_delta).clamp(0.0, geom.max_offset);
-                inner.state_x.jump_to(target);
-                let x = inner.state_x.offset();
-                let y = inner.state.offset();
-                inner.gpui_handle.set_offset(point(px(-x), px(-y)));
+                let target = compute_track_click_target(
+                    local_x,
+                    inner.state_x.offset(),
+                    f32::from(bounds.size.width),
+                    geom,
+                    track_click,
+                );
+                if track_click == TrackClickBehavior::Page {
+                    inner.state_x.scroll_to(target);
+                } else {
+                    inner.state_x.jump_to(target);
+                    let x = inner.state_x.offset();
+                    let y = inner.state.offset();
+                    inner.gpui_handle.set_offset(point(px(-x), px(-y)));
+                }
             }
-            inner.x_track.dragging = true;
-            inner.x_track.drag_start_pos = f32::from(event.position.x);
-            inner.x_track.drag_start_offset = inner.state_x.offset();
-            inner.state_x.visibility_mut().set_dragging(true);
+            if on_thumb || track_click == TrackClickBehavior::Jump {
+                inner.x_track.dragging = true;
+                inner.x_track.drag_start_pos = f32::from(event.position.x);
+                inner.x_track.drag_start_offset = inner.state_x.offset();
+                inner.state_x.visibility_mut().set_dragging(true);
+            }
+            inner.last_tick = Some(Instant::now());
             window.refresh();
         })
         .child(
             div()
                 .absolute()
-                .left(px(snap.geom.thumb_start))
+                .left(px(thumb_start))
                 .bottom(px(theme.margin_right))
-                .w(px(snap.geom.thumb_length))
+                .w(px(thumb_len))
                 .h(px(thumb_h))
                 .rounded(px(theme.border_radius))
                 .bg(thumb_color),
@@ -1007,6 +1179,8 @@ fn build_scrollbar_track(
     handle: &ScrollAreaHandle,
     snap: AxisSnapshot,
     theme: ScrollbarTheme,
+    track_click: TrackClickBehavior,
+    corner_gap: f32,
 ) -> impl IntoElement {
     let effective_opacity = if theme.always_visible {
         1.0
@@ -1037,12 +1211,20 @@ fn build_scrollbar_track(
     let hover_handle = handle.clone();
     let down_handle = handle.clone();
 
+    let scale = if corner_gap > 0.0 && snap.geom.track_length > corner_gap {
+        (snap.geom.track_length - corner_gap) / snap.geom.track_length
+    } else {
+        1.0
+    };
+    let thumb_start = snap.geom.thumb_start * scale;
+    let thumb_len = (snap.geom.thumb_length * scale).max(12.0);
+
     div()
         .id(track_id)
         .absolute()
         .top_0()
         .right_0()
-        .bottom_0()
+        .bottom(px(corner_gap))
         .w(px(theme.track_hit_width))
         .bg(track_color)
         .on_hover(move |is_hovered, window, _cx| {
@@ -1063,29 +1245,39 @@ fn build_scrollbar_track(
                 local_y >= geom.thumb_start && local_y <= geom.thumb_start + geom.thumb_length;
 
             if !on_thumb {
-                let desired_thumb_start = local_y - geom.thumb_length * 0.5;
-                let delta_px = desired_thumb_start - geom.thumb_start;
-                let scroll_delta = geom.scroll_delta_for_drag(delta_px);
-                let target = (inner.state.offset() + scroll_delta).clamp(0.0, geom.max_offset);
-                inner.state.jump_to(target);
-                let x = inner.state_x.offset();
-                let y = inner.state.offset();
-                inner.gpui_handle.set_offset(point(px(-x), px(-y)));
+                let target = compute_track_click_target(
+                    local_y,
+                    inner.state.offset(),
+                    f32::from(bounds.size.height),
+                    geom,
+                    track_click,
+                );
+                if track_click == TrackClickBehavior::Page {
+                    inner.state.scroll_to(target);
+                } else {
+                    inner.state.jump_to(target);
+                    let x = inner.state_x.offset();
+                    let y = inner.state.offset();
+                    inner.gpui_handle.set_offset(point(px(-x), px(-y)));
+                }
             }
 
-            inner.y_track.dragging = true;
-            inner.y_track.drag_start_pos = f32::from(event.position.y);
-            inner.y_track.drag_start_offset = inner.state.offset();
-            inner.state.visibility_mut().set_dragging(true);
+            if on_thumb || track_click == TrackClickBehavior::Jump {
+                inner.y_track.dragging = true;
+                inner.y_track.drag_start_pos = f32::from(event.position.y);
+                inner.y_track.drag_start_offset = inner.state.offset();
+                inner.state.visibility_mut().set_dragging(true);
+            }
+            inner.last_tick = Some(Instant::now());
             window.refresh();
         })
         .child(
             div()
                 .absolute()
-                .top(px(snap.geom.thumb_start))
+                .top(px(thumb_start))
                 .right(px(theme.margin_right))
                 .w(px(thumb_w))
-                .h(px(snap.geom.thumb_length))
+                .h(px(thumb_len))
                 .rounded(px(theme.border_radius))
                 .bg(thumb_color),
         )

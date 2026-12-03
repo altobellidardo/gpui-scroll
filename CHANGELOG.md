@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
+### Added
+- `gpui_native`: Zero-state `ScrollableExt` extension trait (`.with_scrollbar(id, &handle)`, `.vertical_scrollbar(id, &handle)`, `.with_scrollbars(id, &handle, axis)`) and `IntoScrollHandle` working directly with native GPUI `ScrollHandle` and `UniformListScrollHandle` (no extra view state required).
+- `gpui_ext` / `gpui_virtual` / `gpui_native`: `ScrollbarLayout` (`Overlay` vs. `Reserved` gutter space), `TrackClickBehavior` (`Jump` vs. `Page`), dual-axis 2D corner gap so vertical and horizontal scrollbars never overlap, and Tailwind-style builder shortcuts (`.scrollbar_w`, `.scrollbar_thumb`, `.scrollbar_track`, `.scrollbar_rounded`, `.scrollbar_auto_hide`, `.scrollbar_margin`).
+- `benches/core_bench.rs`: Reproducible Criterion benchmark suite covering `VirtualMetrics` (10k–1M items), `ScrollPhysics`, `ScrollState`, `ScrollbarGeometry`, `ScrollTimeline`, and `ViewTimeline`.
+
+### Changed (Performance)
+- `virtual_list`: Optimized `active_sticky_header` from `O(K log N)` to `O(log N + log K)` (~76x faster on 1M items / 1k headers), `VirtualMetrics::new` with sequential Fenwick initialization (~2.4x–3.1x faster), `visible_range` with L1 sequential height scanning (~1.7x faster), `snap_offset` from 3 to 1 Fenwick lookup (~1.9x faster), and `set_measured_height_anchored` O(1) no-op fast path (~3.9x faster).
+- `physics` / `timeline` / `state` / `scrollbar`: Replaced `0.5_f32.powf` with `exp2`, unified `ViewTimeline::entry_exit_opacity` (~30x faster), and added `#[inline]` to cross-crate hot paths.
+
 ## [0.4.0] - 2026-12-02
 
 ### Added

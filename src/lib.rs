@@ -47,10 +47,19 @@ pub mod virtual_list;
 pub mod gpui_ext;
 
 #[cfg(feature = "gpui")]
+pub mod gpui_native;
+
+#[cfg(feature = "gpui")]
 pub mod gpui_virtual;
 
 #[cfg(feature = "gpui")]
-pub use gpui_ext::{ScrollArea, ScrollAreaHandle, ScrollAxis, ScrollbarTheme, scroll_area};
+pub use gpui_ext::{
+    ScrollArea, ScrollAreaHandle, ScrollAxis, ScrollbarLayout, ScrollbarTheme, TrackClickBehavior,
+    scroll_area,
+};
+
+#[cfg(feature = "gpui")]
+pub use gpui_native::{IntoScrollHandle, ScrollableExt, ScrollbarWrapper};
 
 #[cfg(feature = "gpui")]
 pub use gpui_virtual::{ScrollbarMarker, VirtualList, VirtualListHandle, virtual_list};

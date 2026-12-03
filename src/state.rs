@@ -274,6 +274,7 @@ impl ScrollState {
 
     /// Handles a wheel delta and returns any unconsumed pixel delta for parent containers
     /// according to [`ScrollChaining`].
+    #[inline]
     pub fn on_wheel(&mut self, delta: WheelDelta) -> f32 {
         let overflow = self.physics.apply_wheel(delta);
         self.visibility.on_scroll_activity();
@@ -320,6 +321,7 @@ impl ScrollState {
     /// Advances only the scrollbar auto-hide fade timer by `dt_secs`.
     ///
     /// Returns `true` if another animation frame is required.
+    #[inline]
     pub fn tick_visibility(&mut self, dt_secs: f32) -> bool {
         self.visibility
             .tick(dt_secs * 1000.0, &self.scrollbar_style)
@@ -328,6 +330,7 @@ impl ScrollState {
     /// Advances scroll physics and scrollbar auto-hide fade.
     ///
     /// Returns `true` if another animation frame is required.
+    #[inline]
     pub fn tick(&mut self, dt_secs: f32) -> bool {
         let animating_scroll = self.physics.step(dt_secs);
         let animating_fade = self.tick_visibility(dt_secs);
@@ -347,6 +350,7 @@ impl ScrollState {
     }
 
     /// Computes the current overlay scrollbar geometry.
+    #[inline]
     #[must_use]
     pub fn scrollbar_geometry(&self) -> ScrollbarGeometry {
         ScrollbarGeometry::compute(

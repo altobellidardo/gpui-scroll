@@ -54,36 +54,45 @@ impl VirtualMetrics {
     #[must_use]
     pub fn new(item_count: usize, estimated_height: f32) -> Self {
         let est = estimated_height.max(1.0);
+        let est_f64 = f64::from(est);
         let heights = vec![est; item_count];
-        let mut metrics = Self {
+        // When every item has the same estimated height, bucket `i` of the Fenwick tree
+        // covers exactly `lowbit(i)` items, so we can fill it sequentially with zero
+        // scattered parent updates.
+        let mut fenwick = Vec::with_capacity(item_count + 1);
+        fenwick.push(0.0);
+        fenwick.extend((1..=item_count).map(|i| (i & i.wrapping_neg()) as f64 * est_f64));
+        Self {
             heights,
-            fenwick: vec![0.0; item_count + 1],
+            fenwick,
             estimated_height: est,
-            total_height: 0.0,
-        };
-        metrics.rebuild_fenwick();
-        metrics
+            total_height: item_count as f64 * est_f64,
+        }
     }
 
     /// Returns the number of items tracked.
+    #[inline]
     #[must_use]
     pub fn len(&self) -> usize {
         self.heights.len()
     }
 
     /// Returns `true` if there are no items.
+    #[inline]
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.heights.is_empty()
     }
 
     /// Returns the total content height across all items in `O(1)`.
+    #[inline]
     #[must_use]
     pub fn total_height(&self) -> f32 {
         self.total_height as f32
     }
 
     /// Returns the current height (measured or estimated) of `index`.
+    #[inline]
     #[must_use]
     pub fn item_height(&self, index: usize) -> Option<f32> {
         self.heights.get(index).copied()
@@ -94,6 +103,7 @@ impl VirtualMetrics {
     /// Non-finite heights (`NaN`, `±Infinity`) are ignored. Returns the signed height delta
     /// (`new_height - old_height`), which callers can use to preserve scroll anchoring when
     /// items above the viewport resize.
+    #[inline]
     pub fn set_measured_height(&mut self, index: usize, height: f32) -> f32 {
         if !height.is_finite() {
             return 0.0;
@@ -121,6 +131,7 @@ impl VirtualMetrics {
     }
 
     /// Returns the top pixel offset of `index` in `O(log n)`.
+    #[inline]
     #[must_use]
     pub fn item_offset(&self, index: usize) -> f32 {
         let clamped = index.min(self.heights.len());
@@ -130,35 +141,15 @@ impl VirtualMetrics {
     /// Finds the first item index whose bottom edge is strictly greater than `scroll_offset`.
     ///
     /// Runs in `O(log n)` using binary lifting over the Fenwick tree.
+    #[inline]
     #[must_use]
     pub fn index_at_offset(&self, scroll_offset: f32) -> usize {
-        if self.heights.is_empty() || !scroll_offset.is_finite() || scroll_offset <= 0.0 {
-            return 0;
-        }
-        let target = f64::from(scroll_offset);
-        if target >= self.total_height {
-            return self.heights.len().saturating_sub(1);
-        }
-
-        let n = self.heights.len();
-        let mut idx = 0usize;
-        let mut acc = 0.0_f64;
-        let mut bit = 1usize << (usize::BITS - 1 - n.leading_zeros());
-
-        while bit > 0 {
-            let next = idx + bit;
-            if next <= n && acc + self.fenwick[next] <= target {
-                acc += self.fenwick[next];
-                idx = next;
-            }
-            bit >>= 1;
-        }
-
-        idx.min(n - 1)
+        self.index_at_offset_with_prefix(scroll_offset).0
     }
 
     /// Computes the range of item indices visible within `[scroll_offset, scroll_offset + viewport_height]`,
     /// expanded on both sides by `overscan` items.
+    #[inline]
     #[must_use]
     pub fn visible_range(
         &self,
@@ -166,36 +157,78 @@ impl VirtualMetrics {
         viewport_height: f32,
         overscan: usize,
     ) -> Range<usize> {
-        if self.heights.is_empty() || viewport_height <= 0.0 {
+        let n = self.heights.len();
+        if n == 0 || viewport_height <= 0.0 {
             return 0..0;
         }
 
-        let first = self.index_at_offset(scroll_offset);
-        let last = self.index_at_offset(scroll_offset + viewport_height);
+        let (first, mut acc) = self.index_at_offset_with_prefix(scroll_offset);
+        let end_offset = scroll_offset + viewport_height;
+        let end_target = f64::from(end_offset);
+
+        let last = if !end_target.is_finite() || end_target <= 0.0 {
+            0
+        } else if end_target >= self.total_height {
+            n - 1
+        } else {
+            // Fast L1-sequential scan over contiguous `heights` for typical viewports
+            // (usually 5..40 items), avoiding a second O(log n) Fenwick traversal.
+            // Falls back to binary lifting if a giant viewport spans > 64 items.
+            const LINEAR_SCAN_LIMIT: usize = 64;
+            let scan_end = (first + LINEAR_SCAN_LIMIT).min(n);
+            let mut found = None;
+            for (offset_i, &h) in self.heights[first..scan_end].iter().enumerate() {
+                acc += f64::from(h);
+                if acc > end_target {
+                    found = Some(first + offset_i);
+                    break;
+                }
+            }
+            if let Some(ix) = found {
+                ix
+            } else if scan_end == n {
+                n - 1
+            } else {
+                self.index_at_offset(end_offset)
+            }
+        };
 
         let start = first.saturating_sub(overscan);
-        let end = (last + 1 + overscan).min(self.heights.len());
+        let end = (last + 1 + overscan).min(n);
         start..end
     }
 
     /// Updates the measured height of `index` and returns the scroll offset delta
     /// needed to preserve visual scroll anchoring if `index` lies above `scroll_offset`.
+    #[inline]
     pub fn set_measured_height_anchored(
         &mut self,
         index: usize,
         height: f32,
         scroll_offset: f32,
     ) -> f32 {
-        let item_top = self.item_offset(index);
-        let delta = self.set_measured_height(index, height);
-        if delta != 0.0 && scroll_offset.is_finite() && item_top < scroll_offset {
-            delta
-        } else {
-            0.0
+        if !height.is_finite() {
+            return 0.0;
         }
+        let Some(&old_h) = self.heights.get(index) else {
+            return 0.0;
+        };
+        let clamped = height.max(0.0);
+        let delta = clamped - old_h;
+        // Fast O(1) exit when measured height hasn't changed (common steady-state case).
+        if delta.abs() < 1e-4 {
+            return 0.0;
+        }
+        let above = scroll_offset.is_finite() && self.item_offset(index) < scroll_offset;
+        self.heights[index] = clamped;
+        let delta_f64 = f64::from(delta);
+        self.total_height += delta_f64;
+        self.fenwick_add(index, delta_f64);
+        if above { delta } else { 0.0 }
     }
 
     /// Computes the target scroll offset to bring `index` into view according to `align`.
+    #[inline]
     #[must_use]
     pub fn offset_for_index(
         &self,
@@ -232,9 +265,11 @@ impl VirtualMetrics {
     }
 
     /// Computes the nearest snapped scroll offset for `scroll_offset` using [`ScrollSnap`].
+    #[inline]
     #[must_use]
     pub fn snap_offset(&self, scroll_offset: f32, viewport_height: f32, snap: ScrollSnap) -> f32 {
-        if self.heights.is_empty() || !scroll_offset.is_finite() || !viewport_height.is_finite() {
+        let n = self.heights.len();
+        if n == 0 || !scroll_offset.is_finite() || !viewport_height.is_finite() {
             return 0.0;
         }
         let vh = viewport_height.max(0.0);
@@ -243,16 +278,24 @@ impl VirtualMetrics {
             ScrollSnap::Center => scroll_offset + vh * 0.5,
             ScrollSnap::End => scroll_offset + vh,
         };
-        let ix = self.index_at_offset(probe);
-        let align = match snap {
-            ScrollSnap::Start => ScrollAlign::Start,
-            ScrollSnap::Center => ScrollAlign::Center,
-            ScrollSnap::End => ScrollAlign::End,
+        let (ix, top_a_f64) = self.index_at_offset_with_prefix(probe);
+        let max_offset = (self.total_height() - vh).max(0.0);
+        let h_a = self.heights[ix];
+        let top_a = top_a_f64 as f32;
+
+        let snap_for = |top: f32, h: f32| -> f32 {
+            let raw = match snap {
+                ScrollSnap::Start => top,
+                ScrollSnap::Center => top - (vh - h) * 0.5,
+                ScrollSnap::End => top + h - vh,
+            };
+            raw.clamp(0.0, max_offset)
         };
-        // Pick between `ix` and `ix + 1` (whichever snap target is closer to `scroll_offset`).
-        let cand_a = self.offset_for_index(ix, scroll_offset, vh, align);
-        if ix + 1 < self.heights.len() {
-            let cand_b = self.offset_for_index(ix + 1, scroll_offset, vh, align);
+
+        let cand_a = snap_for(top_a, h_a);
+        if ix + 1 < n {
+            let top_b = (top_a_f64 + f64::from(h_a)) as f32;
+            let cand_b = snap_for(top_b, self.heights[ix + 1]);
             if (cand_b - scroll_offset).abs() < (cand_a - scroll_offset).abs() {
                 return cand_b;
             }
@@ -264,34 +307,29 @@ impl VirtualMetrics {
     ///
     /// `sticky_indices` must be sorted in ascending order. Returns `None` if no sticky
     /// header has scrolled to or past the top of the viewport yet.
+    #[inline]
     #[must_use]
     pub fn active_sticky_header(
         &self,
         scroll_offset: f32,
         sticky_indices: &[usize],
     ) -> Option<StickyHeaderLayout> {
-        if self.heights.is_empty() || sticky_indices.is_empty() || !scroll_offset.is_finite() {
+        let n = self.heights.len();
+        if n == 0 || sticky_indices.is_empty() || !scroll_offset.is_finite() {
             return None;
         }
         let scroll = scroll_offset.max(0.0);
 
-        // Find the last sticky header whose top <= scroll.
-        let mut active_pos = None;
-        for (pos, &ix) in sticky_indices.iter().enumerate() {
-            if ix < self.heights.len() && self.item_offset(ix) <= scroll {
-                active_pos = Some(pos);
-            } else {
-                break;
-            }
-        }
-
-        let pos = active_pos?;
-        let active_ix = sticky_indices[pos];
+        // Single O(log n) Fenwick lookup + O(log k) integer binary search over `sticky_indices`.
+        let top_ix = self.index_at_offset(scroll);
+        let pos = sticky_indices.partition_point(|&ix| ix < n && ix <= top_ix);
+        let active_pos = pos.checked_sub(1)?;
+        let active_ix = sticky_indices[active_pos];
         let active_h = self.heights[active_ix];
 
         let mut top_offset = 0.0_f32;
-        if let Some(&next_ix) = sticky_indices.get(pos + 1)
-            && next_ix < self.heights.len()
+        if let Some(&next_ix) = sticky_indices.get(pos)
+            && next_ix < n
         {
             let next_top_in_viewport = self.item_offset(next_ix) - scroll;
             if next_top_in_viewport < active_h {
@@ -305,37 +343,78 @@ impl VirtualMetrics {
         })
     }
 
+    #[inline]
+    fn index_at_offset_with_prefix(&self, scroll_offset: f32) -> (usize, f64) {
+        let n = self.heights.len();
+        if n == 0 || !scroll_offset.is_finite() || scroll_offset <= 0.0 {
+            return (0, 0.0);
+        }
+        let target = f64::from(scroll_offset);
+        if target >= self.total_height {
+            let last = n - 1;
+            return (last, self.total_height - f64::from(self.heights[last]));
+        }
+
+        let fenwick = &self.fenwick[..=n];
+        let mut idx = 0usize;
+        let mut acc = 0.0_f64;
+        let mut bit = 1usize << (usize::BITS - 1 - n.leading_zeros());
+
+        while bit > 0 {
+            let next = idx + bit;
+            if next < fenwick.len() {
+                let candidate = acc + fenwick[next];
+                if candidate <= target {
+                    acc = candidate;
+                    idx = next;
+                }
+            }
+            bit >>= 1;
+        }
+
+        if idx >= n {
+            let last = n - 1;
+            (last, self.total_height - f64::from(self.heights[last]))
+        } else {
+            (idx, acc)
+        }
+    }
+
     fn rebuild_fenwick(&mut self) {
         self.fenwick.fill(0.0);
         let n = self.heights.len();
+        let fenwick = &mut self.fenwick[..=n];
         let mut total = 0.0_f64;
         for (i, &h) in self.heights.iter().enumerate() {
             let val = f64::from(h);
             total += val;
             let idx = i + 1;
-            self.fenwick[idx] += val;
+            fenwick[idx] += val;
             let parent = idx + (idx & idx.wrapping_neg());
-            if parent <= n {
-                self.fenwick[parent] += self.fenwick[idx];
+            if parent < fenwick.len() {
+                fenwick[parent] += fenwick[idx];
             }
         }
         self.total_height = total;
     }
 
+    #[inline]
     fn fenwick_add(&mut self, index: usize, delta: f64) {
         let mut i = index + 1;
-        let n = self.heights.len();
-        while i <= n {
-            self.fenwick[i] += delta;
+        let fenwick = self.fenwick.as_mut_slice();
+        while i < fenwick.len() {
+            fenwick[i] += delta;
             i += i & i.wrapping_neg();
         }
     }
 
+    #[inline]
     fn prefix_sum(&self, count: usize) -> f64 {
         let mut sum = 0.0_f64;
-        let mut i = count;
+        let fenwick = self.fenwick.as_slice();
+        let mut i = count.min(fenwick.len().saturating_sub(1));
         while i > 0 {
-            sum += self.fenwick[i];
+            sum += fenwick[i];
             i -= i & i.wrapping_neg();
         }
         sum

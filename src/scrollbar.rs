@@ -46,6 +46,7 @@ pub struct ScrollbarGeometry {
 
 impl ScrollbarGeometry {
     /// Computes scrollbar thumb geometry for the given viewport and content dimensions.
+    #[inline]
     #[must_use]
     pub fn compute(
         scroll_offset: f32,
@@ -165,6 +166,7 @@ impl ScrollbarVisibility {
     /// Advances the auto-hide timer by `dt_ms` milliseconds.
     ///
     /// Returns `true` while the opacity is actively changing and needs another frame.
+    #[inline]
     pub fn tick(&mut self, dt_ms: f32, style: &ScrollbarStyle) -> bool {
         if self.hovered || self.dragging {
             self.opacity = 1.0;
