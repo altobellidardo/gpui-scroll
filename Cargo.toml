@@ -37,6 +37,10 @@ required-features = ["gpui"]
 name = "scroll_driven"
 required-features = ["gpui"]
 
+[[example]]
+name = "native_scrollbar"
+required-features = ["gpui"]
+
 [package.metadata.docs.rs]
 no-default-features = true
 

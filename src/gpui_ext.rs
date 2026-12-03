@@ -534,6 +534,7 @@ impl ScrollAreaHandle {
     }
 }
 
+#[inline]
 pub(crate) fn step_hover(progress: &mut f32, active: bool, step: f32) -> bool {
     let target = if active { 1.0_f32 } else { 0.0_f32 };
     let diff = target - *progress;
@@ -546,6 +547,7 @@ pub(crate) fn step_hover(progress: &mut f32, active: bool, step: f32) -> bool {
     }
 }
 
+#[inline]
 pub(crate) fn compute_track_click_target(
     local_pos: f32,
     current_offset: f32,

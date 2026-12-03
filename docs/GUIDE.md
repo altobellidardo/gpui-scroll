@@ -166,9 +166,60 @@ Use `ScrollChaining::Always` (the default) if you want overflow deltas to contin
 
 ---
 
-## 5. Customizing `ScrollbarTheme`
+## 5. One-Line Native GPUI Scrollbars (`ScrollableExt`)
 
-Start from any built-in preset (`macos`, `windows`, `minimal`, `always_visible`) and override any field:
+If you already have a raw GPUI `div().overflow_y_scroll().track_scroll(&handle)` or `uniform_list(...).track_scroll(uniform_handle)`, attach an interactive scrollbar in **one line** without storing any extra handle on your view:
+
+```rust
+use gpui::{div, uniform_list, hsla, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled};
+use gpui_scroll::{ScrollAxis, ScrollableExt, ScrollbarLayout, TrackClickBehavior};
+
+// 1. Works directly on native `gpui::ScrollHandle`
+div()
+    .id("settings")
+    .size_full()
+    .overflow_y_scroll()
+    .track_scroll(&self.scroll_handle)
+    .children(rows)
+    .with_scrollbar("settings-sb", &self.scroll_handle)
+    .size_full()
+    .scrollbar_w(6.0, 10.0)
+    .scrollbar_thumb(hsla(0.66, 0.85, 0.68, 0.72))
+    .scrollbar_rounded(999.0)
+    .scrollbar_auto_hide(true)
+    .scrollbar_layout(ScrollbarLayout::Reserved)
+    .track_click(TrackClickBehavior::Page)
+
+// 2. Works directly on `uniform_list` + `gpui::UniformListScrollHandle`
+uniform_list("items", 50_000, |range, _, _| /* ... */)
+    .size_full()
+    .track_scroll(self.uniform_handle.clone())
+    .vertical_scrollbar("items-sb", &self.uniform_handle)
+    .size_full()
+
+// 3. Dual-axis 2D with automatic corner gap (`ScrollAxis::Both`)
+div()
+    .id("matrix")
+    .size_full()
+    .overflow_scroll()
+    .track_scroll(&self.grid_handle)
+    .child(wide_tall_grid)
+    .with_scrollbars("matrix-sb", &self.grid_handle, ScrollAxis::Both)
+    .size_full()
+```
+
+- **`ScrollbarLayout::Overlay`** (default): floats over content with zero layout shift.
+- **`ScrollbarLayout::Reserved`**: reserves a dedicated gutter equal to `track_hit_width` so scrollbars never overlap buttons or text.
+- **`TrackClickBehavior::Jump`** (default) vs **`TrackClickBehavior::Page`**: choose whether clicking the empty track jumps directly to the cursor or steps one viewport page.
+- **2D Corner Gap**: whenever both vertical and horizontal scrollbars are visible simultaneously, both tracks automatically leave an open bottom-right corner gap so they never collide.
+
+Run `cargo run --example native_scrollbar --release` to test all three modes side-by-side.
+
+---
+
+## 6. Customizing `ScrollbarTheme` & Tailwind Shortcuts
+
+Start from any built-in preset (`macos`, `windows`, `minimal`, `always_visible`) and override any field, or use the direct Tailwind-style builder shortcuts on `ScrollArea`, `VirtualList`, and `ScrollbarWrapper`:
 
 ```rust
 use gpui::hsla;
@@ -179,12 +230,32 @@ let custom = ScrollbarTheme::macos()
     .thumb_hover_color(hsla(0.60, 0.90, 0.72, 0.95))
     .thickness(5.0, 9.0)
     .border_radius(999.0)
+    .margin(3.0)
     .with_always_visible(false);
+```
+
+Direct shortcuts available on all three GPUI elements:
+- `.scrollbar_w(idle, hover)`
+- `.scrollbar_thumb(color)` / `.scrollbar_track(color)`
+- `.scrollbar_rounded(radius)`
+- `.scrollbar_auto_hide(bool)`
+- `.scrollbar_margin(px)`
+- `.scrollbar_layout(ScrollbarLayout::Overlay | Reserved)`
+- `.track_click(TrackClickBehavior::Jump | Page)`
+
+---
+
+## 7. Benchmarks
+
+Run the headless Criterion benchmark suite (`VirtualMetrics` 10k–1M items, `ScrollPhysics`, `ScrollState`, `ScrollbarGeometry`, `ScrollTimeline`, `ViewTimeline`):
+
+```bash
+cargo bench --no-default-features --bench core_bench
 ```
 
 ---
 
-## 6. Troubleshooting
+## 8. Troubleshooting
 
 | Symptom | Cause | Fix |
 | :--- | :--- | :--- |

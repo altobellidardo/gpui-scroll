@@ -147,10 +147,17 @@ assert!(!visible.is_empty());
 assert!(thumb.is_scrollable());
 ```
 
-Run the included example:
+Run the included examples:
 
 ```bash
+# Headless core example (no GPUI compile needed)
 cargo run --example basic --no-default-features
+
+# Interactive GPUI showcases
+cargo run --example native_scrollbar --release
+cargo run --example scroll_area --release
+cargo run --example virtual_list --release
+cargo run --example scroll_driven --release
 ```
 
 ## Architecture
@@ -161,10 +168,11 @@ cargo run --example basic --no-default-features
 gpui-scroll
 ├── physics       → WheelDelta, SmoothScrollConfig, ScrollPhysics, rubber_band()
 ├── scrollbar     → ScrollbarStyle, ScrollbarGeometry, ScrollbarVisibility
-├── virtual_list  → VirtualMetrics (Fenwick tree: O(log n) update & binary lifting), ScrollAlign
-├── state         → ScrollState, StickToBottom, ScrollChaining, EdgeThresholdTracker
+├── virtual_list  → VirtualMetrics (Fenwick tree: O(log n) update & binary lifting), ScrollAlign, ScrollSnap, StickyHeaderLayout
+├── state         → ScrollState, StickToBottom, ScrollChaining, EdgeThresholdTracker, ScrollLatching
 ├── timeline      → ScrollTimeline, ViewTimeline, ScrollRange, ViewRange, Easing, lerp()
-├── gpui_ext      → ScrollArea, ScrollAreaHandle, ScrollbarTheme (behind `gpui` feature)
+├── gpui_ext      → ScrollArea, ScrollAreaHandle, ScrollAxis, ScrollbarTheme, ScrollbarLayout, TrackClickBehavior (behind `gpui` feature)
+├── gpui_native   → ScrollableExt, IntoScrollHandle, ScrollbarWrapper for native ScrollHandle & UniformListScrollHandle (behind `gpui` feature)
 └── gpui_virtual  → VirtualList, VirtualListHandle, ScrollbarMarker (behind `gpui` feature)
 ```
 
@@ -172,16 +180,19 @@ gpui-scroll
 
 See [ROADMAP.md](ROADMAP.md) for the full milestone plan from `v0.1` to `v1.0`. Highlights:
 
-- **`v0.1` (Current)** — Core physics, overlay scrollbar math, Fenwick-tree `VirtualMetrics`, `ScrollState`, `StickToBottom`, CI & docs.
-- **`v0.2` (Next)** — Native GPUI `ScrollArea` element with draggable overlay scrollbar, hover/fade transitions, and smooth wheel handling.
-- **`v0.3`** — GPUI `VirtualList` widget with dynamic row measurement, scroll anchoring on upward resize, and interactive 100k-row demo app.
-- **`v0.4`** — Sticky section headers, horizontal & 2D scrolling, and keyboard navigation (`PageUp`/`PageDown`/`Home`/`End`).
+- **`v0.1` – `v0.3`** — Core physics, overlay scrollbar math, Fenwick-tree `VirtualMetrics`, `ScrollArea`, and 100k+ variable-height `VirtualList`.
+- **`v0.4`** — Scroll-Driven Animations (`ScrollTimeline` + `ViewTimeline`), sticky headers, scroll snap, drag badges, 2D/`Shift+Wheel` scroll, and keyboard nav.
+- **`v0.5` (Current)** — One-line `ScrollableExt` for native `gpui::ScrollHandle` & `UniformListScrollHandle`, `Overlay` vs `Reserved` layout, 2D corner gap, `Page` track click, Tailwind shortcuts, and Criterion benchmarks/optimizations.
+- **`v1.0` (Next)** — API audit, cross-platform verification, and semver stability commitment.
 
 ## Development
 
 ```bash
 # Run core unit & doc tests (fast, no GPUI compile needed)
 cargo test --no-default-features
+
+# Run Criterion benchmarks (10k–1M items, ~130 ns/frame)
+cargo bench --no-default-features --bench core_bench
 
 # Run Clippy with pedantic lints
 cargo clippy --all-targets --no-default-features -- -D warnings

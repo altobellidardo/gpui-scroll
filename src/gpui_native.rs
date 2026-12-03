@@ -31,18 +31,21 @@ pub trait IntoScrollHandle {
 }
 
 impl IntoScrollHandle for ScrollHandle {
+    #[inline]
     fn to_scroll_handle(&self) -> ScrollHandle {
         self.clone()
     }
 }
 
 impl IntoScrollHandle for UniformListScrollHandle {
+    #[inline]
     fn to_scroll_handle(&self) -> ScrollHandle {
         self.0.borrow().base_handle.clone()
     }
 }
 
 impl IntoScrollHandle for ScrollAreaHandle {
+    #[inline]
     fn to_scroll_handle(&self) -> ScrollHandle {
         self.gpui_handle()
     }
@@ -196,8 +199,22 @@ impl NativeScrollbarState {
             inner.last_tick = None;
         }
 
-        let geom_y = ScrollbarGeometry::compute(off_y, vh, vh + max_y, &style);
-        let geom_x = ScrollbarGeometry::compute(off_x, vw, vw + max_x, &style);
+        let empty_geom = ScrollbarGeometry {
+            thumb_start: style.track_padding,
+            thumb_length: 0.0,
+            track_length: 0.0,
+            max_offset: 0.0,
+        };
+        let geom_y = if axis.allows_y() {
+            ScrollbarGeometry::compute(off_y, vh, vh + max_y, &style)
+        } else {
+            empty_geom
+        };
+        let geom_x = if axis.allows_x() {
+            ScrollbarGeometry::compute(off_x, vw, vw + max_x, &style)
+        } else {
+            empty_geom
+        };
 
         NativeSnapshot {
             y: NativeAxisSnap {
@@ -424,12 +441,16 @@ fn handle_native_drag_move(
     window: &mut Window,
 ) {
     let mut inner = state.inner.borrow_mut();
+    // O(1) fast exit on every non-dragging mouse move: avoids 3 GPUI ScrollHandle RefCell borrows.
+    if !inner.y.dragging && !inner.x.dragging {
+        return;
+    }
+
     let bounds = gpui_handle.bounds();
     let max_off = gpui_handle.max_offset();
     let cur_off = gpui_handle.offset();
     let mut next_x = -f32::from(cur_off.x);
     let mut next_y = -f32::from(cur_off.y);
-    let mut moved = false;
 
     if inner.y.dragging {
         let vh = f32::from(bounds.size.height).max(0.0);
@@ -438,7 +459,6 @@ fn handle_native_drag_move(
         let dy = pointer_y - inner.y.drag_start_pos;
         next_y = (inner.y.drag_start_offset + geom.scroll_delta_for_drag(dy)).clamp(0.0, max_y);
         inner.y.last_offset = next_y;
-        moved = true;
     }
 
     if inner.x.dragging {
@@ -448,13 +468,10 @@ fn handle_native_drag_move(
         let dx = pointer_x - inner.x.drag_start_pos;
         next_x = (inner.x.drag_start_offset + geom.scroll_delta_for_drag(dx)).clamp(0.0, max_x);
         inner.x.last_offset = next_x;
-        moved = true;
     }
 
-    if moved {
-        gpui_handle.set_offset(point(px(-next_x), px(-next_y)));
-        window.refresh();
-    }
+    gpui_handle.set_offset(point(px(-next_x), px(-next_y)));
+    window.refresh();
 }
 
 fn handle_native_drag_end(state: &NativeScrollbarState, window: &mut Window) {
