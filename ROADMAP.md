@@ -47,40 +47,42 @@ Goal: Make rendering 100,000+ variable-height items at 120fps effortless, with z
 - [x] Scroll anchoring (adjust scroll offset automatically when items above the viewport resize or prepend)
 - [x] First-class `StickToBottom` integration for chat UIs and streaming log viewers
 - [x] Programmatic `scroll_to_index(idx, ScrollAlign::Start | Center | End | Nearest)`
-- [ ] Infinite scroll callbacks (`on_reach_end` / `on_reach_start` with configurable pixel threshold)
+- [x] Infinite scroll callbacks (`on_reach_end` / `on_reach_start` with configurable pixel threshold)
 - [x] Scrollbar track markers (highlight search hits, log errors, or unread jumps at `0.0..=1.0` positions)
 - [x] Interactive showcase app (`examples/virtual_list.rs`) with 100k variable-height items + scrollbar markers
 
 ---
 
-## `v0.4` — Scroll-Driven Animations, Sticky Headers, 2D & Snap
+## `v0.4` — Scroll-Driven Animations, Sticky Headers, 2D & Snap *(Completed)*
 
 Goal: Bring CSS Scroll-Driven Animations (`scroll()` / `view()`) to native GPUI apps and cover advanced desktop UI patterns found in tables, editors, galleries, and dashboards.
 
-- [ ] `timeline` core module (0-deps): `ScrollTimeline` (`ScrollRange::Pixels` / `Percent`) for shrinking headers, reading progress bars, and scrollytelling
-- [ ] `ViewTimeline` with CSS-standard `ViewRange` phases (`Entry`, `Contain`, `Exit`, `Cover`) for reveal, fade/scale, and parallax effects
-- [ ] Built-in `prefers-reduced-motion` fallback returning neutral resting values automatically
-- [ ] Sticky section headers inside `VirtualList`
-- [ ] Horizontal (`overflow_x`) and 2D (`both`) scroll areas with dual overlay scrollbars + `Shift + Wheel` horizontal scrolling
-- [ ] Custom thumb renderer & floating drag badge/tooltip (e.g. show current date, line number, or letter while dragging)
-- [ ] CSS-like scroll snap points (`ScrollSnap::Start | Center | End`) for carousels and galleries
-- [ ] Keyboard scrolling bindings (`ArrowUp`/`ArrowDown`, `PageUp`/`PageDown`, `Home`/`End`, `Space`)
+- [x] `timeline` core module (0-deps): `ScrollTimeline` (`ScrollRange::Pixels` / `Percent`) for shrinking headers, reading progress bars, and scrollytelling
+- [x] `ViewTimeline` with CSS-standard `ViewRange` phases (`Entry`, `Contain`, `Exit`, `Cover`) for reveal, fade/scale, and parallax effects
+- [x] Built-in `prefers-reduced-motion` fallback returning neutral resting values automatically
+- [x] Sticky section headers inside `VirtualList`
+- [x] Horizontal (`overflow_x`) and 2D (`both`) scroll areas with dual overlay scrollbars + `Shift + Wheel` horizontal scrolling
+- [x] Floating drag badge/tooltip (`drag_badge` — show current date, line number, or letter while dragging)
+- [ ] Custom thumb renderer
+- [x] CSS-like scroll snap points (`ScrollSnap::Start | Center | End`) for carousels and galleries
+- [x] Keyboard scrolling bindings (`ArrowUp`/`ArrowDown`, `PageUp`/`PageDown`, `Home`/`End`, `Space`)
 - [ ] Scroll-into-view helper for focused elements inside a `ScrollArea`
-- [ ] Optional gesture scroll latching (keep wheel gestures locked to the starting container until a short pause or intentional pointer move)
+- [x] Optional gesture scroll latching (`ScrollLatching` — keep wheel gestures locked to the starting container until a short pause or intentional pointer move)
 - [ ] Optional rubber-band overscroll rendering for macOS-like feel
 
 ---
 
-## `v0.5` — Performance, Compatibility & Polish
+## `v0.5` — Native Ergonomics, Performance & Polish *(In Progress — `v0.5.0` shipped)*
 
 Goal: Harden edge cases, benchmark hot paths, and ensure smooth adoption across the GPUI ecosystem.
 
-- [ ] Extension trait on `Div` / `Stateful<Div>` (e.g. `.with_scrollbar(&handle)` / `.vertical_scrollbar(&handle)`) supporting native `gpui::ScrollHandle` and `UniformListScrollHandle`
-- [ ] Scrollbar layout modes: **Overlay** (floating, zero layout shift) vs. **Reserved space** (dedicated gutter so scrollbars never cover text or buttons)
-- [ ] Corner gap for dual-axis (`ScrollAxis::Both`) scrollbars so vertical and horizontal tracks never overlap
-- [ ] Optional page-up / page-down mode on track click (in addition to direct jump)
-- [ ] Tailwind-style direct scrollbar utility methods (`.scrollbar_w(...)`, `.scrollbar_thumb(...)`, `.scrollbar_rounded(...)`, `.scrollbar_auto_hide(...)`) in addition to `ScrollbarTheme`
-- [ ] Criterion benchmarks for `VirtualMetrics` (10k, 100k, 1M items) and `ScrollPhysics`
+- [x] Extension trait on `Div` / `Stateful<Div>` (`.with_scrollbar(&handle)` / `.vertical_scrollbar(&handle)` / `.with_scrollbars(...)`) supporting native `gpui::ScrollHandle` and `UniformListScrollHandle`
+- [x] Scrollbar layout modes: **Overlay** (floating, zero layout shift) vs. **Reserved space** (dedicated gutter so scrollbars never cover text or buttons)
+- [x] Corner gap for dual-axis (`ScrollAxis::Both`) scrollbars so vertical and horizontal tracks never overlap
+- [x] Optional page-up / page-down mode on track click (`TrackClickBehavior::Page`, in addition to `Jump`)
+- [x] Tailwind-style direct scrollbar utility methods (`.scrollbar_w(...)`, `.scrollbar_thumb(...)`, `.scrollbar_rounded(...)`, `.scrollbar_auto_hide(...)`) in addition to `ScrollbarTheme`
+- [x] Criterion benchmarks for `VirtualMetrics` (10k, 100k, 1M items) and `ScrollPhysics` (`benches/core_bench.rs`)
+- [x] Interactive showcase app (`examples/native_scrollbar.rs`) for native `ScrollHandle`, `UniformListScrollHandle` (50k rows), and 2D corner gap
 - [ ] Compatibility testing with community GPUI forks (`gpui-ce`, `gpui-wgpu`)
 - [ ] Theme integration helpers (easy wiring with `gpui-component` / `gpui-kit` color tokens)
 - [ ] Comprehensive rustdoc guide with runnable examples on docs.rs
