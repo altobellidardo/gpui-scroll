@@ -271,8 +271,11 @@ impl ScrollState {
     }
 
     /// Updates viewport and content dimensions, preserving `StickToBottom` if pinned
-    /// and bounds actually changed.
+    /// and bounds actually changed. Non-finite inputs (`NaN`, `±Infinity`) are ignored.
     pub fn update_bounds(&mut self, viewport_size: f32, content_size: f32) {
+        if !viewport_size.is_finite() || !content_size.is_finite() {
+            return;
+        }
         let prev_max = (self.content_size - self.viewport_size).max(0.0);
         self.viewport_size = viewport_size.max(0.0);
         self.content_size = content_size.max(0.0);
@@ -321,8 +324,15 @@ impl ScrollState {
             .update_from_scroll(self.physics.current(), self.physics.max_offset());
     }
 
+    /// Updates the target of an active scroll animation without restarting its timer.
+    #[inline]
+    pub fn retarget(&mut self, offset: f32) {
+        self.physics.retarget(offset);
+    }
+
     /// Applies a scroll-anchoring adjustment when an item at `item_top` changes
     /// height by `delta`, preserving any in-flight smooth scroll target.
+    #[inline]
     pub fn apply_anchor(&mut self, item_top: f32, delta: f32) {
         self.physics.apply_anchor(item_top, delta);
     }
@@ -357,6 +367,28 @@ impl ScrollState {
     #[must_use]
     pub const fn offset(&self) -> f32 {
         self.physics.current()
+    }
+
+    /// Returns the current interpolated scroll offset in `f64` precision.
+    #[must_use]
+    pub const fn offset_f64(&self) -> f64 {
+        self.physics.current_f64()
+    }
+
+    /// Returns `true` if scroll physics (wheel decay or programmatic tween) is currently active.
+    ///
+    /// Unlike [`ScrollState::tick`], this excludes scrollbar auto-hide fade timers.
+    #[inline]
+    #[must_use]
+    pub fn is_scroll_animating(&self) -> bool {
+        self.physics.is_animating()
+    }
+
+    /// Returns the configured [`ScrollbarStyle`].
+    #[inline]
+    #[must_use]
+    pub const fn scrollbar_style(&self) -> ScrollbarStyle {
+        self.scrollbar_style
     }
 
     /// Returns the current overlay scrollbar opacity (`0.0..=1.0`).
@@ -471,5 +503,33 @@ mod tests {
         // Intentional pointer move releases immediately
         latch.release();
         assert!(latch.should_handle(1, 1360.0));
+    }
+
+    #[test]
+    fn zero_and_nan_wheel_deltas_do_not_produce_overflow() {
+        let mut state = ScrollState::new();
+        state.update_bounds(500.0, 2_000.0);
+        assert!(state.on_wheel(WheelDelta::Pixels(0.0)).abs() < f32::EPSILON);
+        assert!(state.on_wheel(WheelDelta::Lines(0.0)).abs() < f32::EPSILON);
+        assert!(state.on_wheel(WheelDelta::Pixels(f32::NAN)).abs() < f32::EPSILON);
+        assert!(state.offset().abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn edge_tracker_hysteresis_does_not_spam_when_parked_at_bottom() {
+        let mut tracker = EdgeThresholdTracker::new();
+        // Enter end threshold once -> fires once
+        assert!(tracker.check_end(10.0, 5_000.0, 200.0));
+        // Parked at bottom for 240 consecutive frames while waiting for network -> never re-fires
+        for _ in 0..240 {
+            assert!(!tracker.check_end(0.0, 5_000.0, 200.0));
+        }
+        // Still inside threshold even if distance jitters slightly (150px <= 200px) -> never re-fires
+        assert!(!tracker.check_end(150.0, 5_000.0, 200.0));
+        // Network appends items -> distance grows past 200px -> re-arms without firing
+        assert!(!tracker.check_end(1_200.0, 6_200.0, 200.0));
+        // User scrolls back into threshold -> fires cleanly once
+        assert!(tracker.check_end(180.0, 6_200.0, 200.0));
+        assert!(!tracker.check_end(100.0, 6_200.0, 200.0));
     }
 }

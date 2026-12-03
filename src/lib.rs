@@ -14,7 +14,7 @@
 //!   interruptible `ease_out_cubic` programmatic tweens, and `rubber_band` math.
 //! - [`scrollbar`]: Thumb geometry, min-size clamping, drag-to-offset mapping,
 //!   and auto-hide opacity state machine.
-//! - [`virtual_list`]: Fenwick-tree backed [`VirtualMetrics`] (`O(log n)` updates,
+//! - [`mod@virtual_list`]: Fenwick-tree backed [`VirtualMetrics`] (`O(log n)` updates,
 //!   visible ranges, scroll anchoring, CSS-like [`ScrollSnap`], and sticky headers).
 //! - [`state`]: Unified [`ScrollState`] with [`StickToBottom`], [`ScrollChaining`],
 //!   [`EdgeThresholdTracker`], and [`ScrollLatching`].

@@ -56,12 +56,19 @@ impl ScrollbarMarker {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+enum PendingVirtualTarget {
+    Index(usize, ScrollAlign, bool),
+    Bottom,
+}
+
 #[derive(Debug)]
 struct VirtualListInner {
     state: ScrollState,
     metrics: VirtualMetrics,
     edge_tracker: EdgeThresholdTracker,
     viewport_bounds: Option<Bounds<Pixels>>,
+    pending_target: Option<PendingVirtualTarget>,
     has_measured: bool,
     hovered: bool,
     dragging: bool,
@@ -95,6 +102,7 @@ impl VirtualListHandle {
                 metrics,
                 edge_tracker: EdgeThresholdTracker::new(),
                 viewport_bounds: None,
+                pending_target: None,
                 has_measured: false,
                 hovered: false,
                 dragging: false,
@@ -163,6 +171,25 @@ impl VirtualListHandle {
         if let Some(bounds) = inner.viewport_bounds {
             let vh = f32::from(bounds.size.height).max(0.0);
             inner.state.update_bounds(vh, total);
+        }
+    }
+
+    /// Prepends `count` items at the beginning of the list (ideal for upward infinite scroll
+    /// in chat/feed UIs) and automatically shifts `scroll_offset` so the visible rows stay
+    /// visually anchored without jumping.
+    pub fn prepend_items(&self, count: usize) {
+        if count == 0 {
+            return;
+        }
+        let mut inner = self.inner.borrow_mut();
+        let added_h = inner.metrics.prepend(count);
+        let total = inner.metrics.total_height();
+        if let Some(bounds) = inner.viewport_bounds {
+            let vh = f32::from(bounds.size.height).max(0.0);
+            inner.state.update_bounds(vh, total);
+        }
+        if added_h > 0.0 {
+            inner.state.apply_anchor(0.0, added_h);
         }
     }
 
@@ -267,6 +294,9 @@ impl VirtualListHandle {
     }
 
     /// Smoothly scrolls to `index` using `align` with an `ease_out_cubic` tween.
+    ///
+    /// Tracks `index` as a pending target so if unmeasured variable-height rows measure
+    /// during `prepaint`, the target offset converges automatically to the exact row position.
     pub fn scroll_to_index(&self, index: usize, align: ScrollAlign) {
         let mut inner = self.inner.borrow_mut();
         let vh = inner
@@ -274,11 +304,15 @@ impl VirtualListHandle {
             .map_or(600.0, |b| f32::from(b.size.height).max(1.0));
         let current = inner.state.offset();
         let target = inner.metrics.offset_for_index(index, current, vh, align);
+        inner.pending_target = Some(PendingVirtualTarget::Index(index, align, true));
         inner.state.scroll_to(target);
         inner.last_tick = Some(Instant::now());
     }
 
     /// Immediately jumps to `index` using `align` without animation.
+    ///
+    /// Tracks `index` as a pending target for post-layout convergence if unmeasured rows
+    /// report different heights during `prepaint`.
     pub fn jump_to_index(&self, index: usize, align: ScrollAlign) {
         let mut inner = self.inner.borrow_mut();
         let vh = inner
@@ -286,21 +320,31 @@ impl VirtualListHandle {
             .map_or(0.0, |b| f32::from(b.size.height).max(0.0));
         let current = inner.state.offset();
         let target = inner.metrics.offset_for_index(index, current, vh, align);
+        inner.pending_target = Some(PendingVirtualTarget::Index(index, align, false));
         inner.state.jump_to(target);
     }
 
     /// Smoothly scrolls to the top (`0.0`).
     pub fn scroll_to_top(&self) {
         let mut inner = self.inner.borrow_mut();
+        inner.pending_target = None;
         inner.state.scroll_to(0.0);
         inner.last_tick = Some(Instant::now());
     }
 
     /// Smoothly scrolls to the bottom (`max_offset`).
+    ///
+    /// Safe to call in `new()` before the first layout pass: once the viewport height is
+    /// measured, the list automatically scrolls to the true bottom.
     pub fn scroll_to_bottom(&self) {
         let mut inner = self.inner.borrow_mut();
-        let max = inner.state.scrollbar_geometry().max_offset;
-        inner.state.scroll_to(max);
+        if inner.has_measured {
+            inner.pending_target = None;
+            let max = inner.state.scrollbar_geometry().max_offset;
+            inner.state.scroll_to(max);
+        } else {
+            inner.pending_target = Some(PendingVirtualTarget::Bottom);
+        }
         inner.last_tick = Some(Instant::now());
     }
 
@@ -315,6 +359,11 @@ impl VirtualListHandle {
         let needs_layout_sync = if vh > 0.0 {
             inner.has_measured = true;
             inner.state.update_bounds(vh, total_h);
+            if matches!(inner.pending_target, Some(PendingVirtualTarget::Bottom)) {
+                inner.pending_target = None;
+                let max = inner.state.scrollbar_geometry().max_offset;
+                inner.state.scroll_to(max);
+            }
             (inner.state.scrollbar_geometry().max_offset - prev_max).abs() > 0.5
         } else if !inner.has_measured {
             // Wait a single frame for initial layout measurement, then stay idle if 0x0 (minimized).
@@ -329,12 +378,15 @@ impl VirtualListHandle {
             .last_tick
             .map_or(1.0 / 120.0, |prev| (now - prev).as_secs_f32().min(0.05));
 
-        let still_animating_scroll = if smooth {
+        let still_animating_tick = if smooth {
             inner.state.tick(dt_secs)
         } else {
             inner.state.settle_scroll();
             inner.state.tick_visibility(dt_secs)
         };
+        // Track pure scroll-physics motion separately from scrollbar auto-hide fade so
+        // ScrollSnap and pending_target clear immediately when scrolling settles (not 1s later).
+        let scroll_animating = inner.state.is_scroll_animating();
 
         let hover_target = if inner.hovered || inner.dragging {
             1.0_f32
@@ -351,7 +403,11 @@ impl VirtualListHandle {
             true
         };
 
-        if still_animating_scroll || still_animating_hover || needs_layout_sync {
+        if !scroll_animating && !needs_layout_sync && inner.has_measured {
+            inner.pending_target = None;
+        }
+
+        if still_animating_tick || still_animating_hover || needs_layout_sync {
             inner.last_tick = Some(now);
             window.request_animation_frame();
         } else {
@@ -359,18 +415,29 @@ impl VirtualListHandle {
         }
 
         let offset = inner.state.offset();
+        let offset_f64 = inner.state.offset_f64();
         let visible = inner.metrics.visible_range(offset, vh, overscan);
         let top_index = inner.metrics.index_at_offset(offset);
-        let item_offsets: Vec<(usize, f32)> = visible
-            .clone()
-            .map(|ix| (ix, (inner.metrics.item_offset(ix) - offset).round()))
-            .collect();
+        let scale = window.scale_factor().max(1.0);
+        let mut item_offsets = Vec::with_capacity(visible.len());
+        if !visible.is_empty() {
+            // Single O(log n) Fenwick lookup in f64 + O(V) L1-sequential accumulation so
+            // relative row positions stay exact even at >16.7M px (10M+ items), then snap
+            // cumulative `(y - offset)` to the physical pixel grid for Retina/HiDPI crispness.
+            let mut y = inner.metrics.item_offset_f64(visible.start);
+            for ix in visible {
+                let rel = (y - offset_f64) as f32;
+                let snapped_y = (rel * scale).round() / scale;
+                item_offsets.push((ix, snapped_y));
+                y += f64::from(inner.metrics.item_height(ix).unwrap_or(0.0));
+            }
+        }
 
         VirtualSnapshot {
             offset,
             viewport_h: vh,
             top_index,
-            still_animating_scroll,
+            scroll_animating,
             geom: inner.state.scrollbar_geometry(),
             opacity: inner.state.scrollbar_opacity(),
             hover_progress: inner.hover_progress,
@@ -385,7 +452,7 @@ struct VirtualSnapshot {
     offset: f32,
     viewport_h: f32,
     top_index: usize,
-    still_animating_scroll: bool,
+    scroll_animating: bool,
     geom: ScrollbarGeometry,
     opacity: f32,
     hover_progress: f32,
@@ -573,8 +640,10 @@ impl VirtualList {
     /// top of the viewport and smoothly pushed up by subsequent headers.
     #[must_use]
     pub fn sticky_headers(mut self, mut indices: Vec<usize>) -> Self {
-        indices.sort_unstable();
-        indices.dedup();
+        if !indices.windows(2).all(|w| w[0] < w[1]) {
+            indices.sort_unstable();
+            indices.dedup();
+        }
         self.sticky_headers = indices;
         self
     }
@@ -721,10 +790,11 @@ impl RenderOnce for VirtualList {
             .min_w_0();
 
         if let Some(focus) = self.focus_handle {
+            let focus_for_key = focus.clone();
             wrapper = wrapper
                 .track_focus(&focus)
                 .on_key_down(move |event, window, cx| {
-                    if handle_virtual_key(&key_handle, event.keystroke.key.as_str(), window) {
+                    if handle_virtual_key(&key_handle, &focus_for_key, event, window) {
                         cx.stop_propagation();
                     }
                 });
@@ -805,14 +875,17 @@ fn render_virtual_rows(
         })
         .collect();
 
+    let scale = window.scale_factor().max(1.0);
     let sticky_el = sticky.map(|s| {
+        let row_probe = build_row_probe(handle, s.index);
         let content = render_item(s.index, window, cx);
+        let snapped_top = (s.top_offset * scale).round() / scale;
         div()
             .absolute()
-            .top(px(s.top_offset.round()))
+            .top(px(snapped_top))
             .left_0()
             .right(px(right_gutter))
-            .child(content)
+            .child(div().relative().w_full().child(row_probe).child(content))
     });
 
     (rows, sticky_el)
@@ -824,11 +897,16 @@ fn handle_virtual_wheel(
     event: &gpui::ScrollWheelEvent,
     window: &mut Window,
 ) -> bool {
+    if matches!(event.touch_phase, gpui::TouchPhase::Started) {
+        handle.inner.borrow_mut().state.settle_scroll();
+        window.refresh();
+    }
     let delta = from_gpui_scroll_delta_y(event.delta);
     if !wheel_delta_is_nonzero(delta) {
         return false;
     }
     let mut inner = handle.inner.borrow_mut();
+    inner.pending_target = None;
     let leftover = inner.state.on_wheel(delta);
     if !smooth {
         inner.state.settle_scroll();
@@ -867,16 +945,21 @@ fn apply_snap_if_settled(
     scroll_snap: Option<ScrollSnap>,
     window: &mut Window,
 ) {
+    let at_edge = snap.offset <= 1.0 || (snap.geom.max_offset - snap.offset).abs() <= 1.0;
     if let Some(mode) = scroll_snap
-        && !snap.still_animating_scroll
+        && !snap.scroll_animating
         && !snap.dragging
+        && !at_edge
         && snap.geom.is_scrollable()
     {
-        let snapped = handle
-            .inner
-            .borrow()
+        let inner = handle.inner.borrow();
+        if inner.state.stick_to_bottom().is_pinned() {
+            return;
+        }
+        let snapped = inner
             .metrics
             .snap_offset(snap.offset, snap.viewport_h, mode);
+        drop(inner);
         if (snapped - snap.offset).abs() > 1.0 {
             handle.inner.borrow_mut().state.scroll_to(snapped);
             window.request_animation_frame();
@@ -899,8 +982,22 @@ fn resolve_sticky_header(
         .active_sticky_header(snap.offset, sticky_headers)
 }
 
-fn handle_virtual_key(handle: &VirtualListHandle, key: &str, window: &mut Window) -> bool {
+fn handle_virtual_key(
+    handle: &VirtualListHandle,
+    focus: &FocusHandle,
+    event: &gpui::KeyDownEvent,
+    window: &mut Window,
+) -> bool {
+    let mods = &event.keystroke.modifiers;
+    if mods.control || mods.alt || mods.platform {
+        return false;
+    }
+    let key = event.keystroke.key.as_str();
+    if key == "space" && !focus.is_focused(window) {
+        return false;
+    }
     let mut inner = handle.inner.borrow_mut();
+    inner.pending_target = None;
     let vh = inner
         .viewport_bounds
         .map_or(600.0, |b| f32::from(b.size.height).max(1.0));
@@ -995,17 +1092,32 @@ fn build_row_probe(handle: &VirtualListHandle, ix: usize) -> impl IntoElement {
                 return;
             }
             let mut inner = row_handle.inner.borrow_mut();
-            let prev = inner.metrics.item_height(ix).unwrap_or(0.0);
+            let Some(prev) = inner.metrics.item_height(ix) else {
+                return;
+            };
             if (measured_h - prev).abs() > 1.0 {
                 let item_top = inner.metrics.item_offset(ix);
                 let delta = inner.metrics.set_measured_height(ix, measured_h);
                 let total = inner.metrics.total_height();
-                if let Some(vb) = inner.viewport_bounds {
-                    inner
-                        .state
-                        .update_bounds(f32::from(vb.size.height).max(0.0), total);
+                let vh = inner
+                    .viewport_bounds
+                    .map_or(0.0, |vb| f32::from(vb.size.height).max(0.0));
+                if inner.viewport_bounds.is_some() {
+                    inner.state.update_bounds(vh, total);
                 }
-                if delta != 0.0 {
+                if let Some(PendingVirtualTarget::Index(target_ix, align, animated)) =
+                    inner.pending_target
+                {
+                    let current = inner.state.offset();
+                    let new_target = inner
+                        .metrics
+                        .offset_for_index(target_ix, current, vh, align);
+                    if animated {
+                        inner.state.retarget(new_target);
+                    } else {
+                        inner.state.jump_to(new_target);
+                    }
+                } else if delta != 0.0 {
                     inner.state.apply_anchor(item_top, delta);
                 }
                 window.request_animation_frame();
@@ -1022,15 +1134,18 @@ fn handle_vdrag_move(
     event: &gpui::MouseMoveEvent,
     window: &mut Window,
 ) {
-    if event.pressed_button != Some(MouseButton::Left) {
-        handle_vdrag_end(handle, window);
-        return;
-    }
-    let pointer_y = f32::from(event.position.y);
     let mut inner = handle.inner.borrow_mut();
     if !inner.dragging {
         return;
     }
+    if event.pressed_button != Some(MouseButton::Left) {
+        inner.dragging = false;
+        inner.state.visibility_mut().set_dragging(false);
+        inner.last_tick = Some(Instant::now());
+        window.refresh();
+        return;
+    }
+    let pointer_y = f32::from(event.position.y);
     let dy = pointer_y - inner.drag_start_y;
     let geom = inner.state.scrollbar_geometry();
     let scroll_delta = geom.scroll_delta_for_drag(dy);
@@ -1105,8 +1220,14 @@ fn build_virtual_scrollbar(
             window.refresh();
         })
         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-            cx.stop_propagation();
             let mut inner = down_handle.inner.borrow_mut();
+            let visible =
+                theme.always_visible || inner.hovered || inner.state.scrollbar_opacity() > 0.05;
+            if !visible {
+                return;
+            }
+            cx.stop_propagation();
+            inner.pending_target = None;
             let origin_y = inner.viewport_bounds.map_or(0.0, |b| f32::from(b.origin.y));
             let local_y = f32::from(event.position.y) - origin_y;
             let geom = inner.state.scrollbar_geometry();

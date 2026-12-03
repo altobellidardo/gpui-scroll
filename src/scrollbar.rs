@@ -80,7 +80,7 @@ impl ScrollbarGeometry {
                 thumb_start: style.track_padding,
                 thumb_length: 0.0,
                 track_length,
-                max_offset: 0.0,
+                max_offset,
             };
         }
 
@@ -242,5 +242,24 @@ mod tests {
 
         assert!(!vis.tick(style.fade_duration_ms, &style));
         assert!((vis.opacity()).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn corner_gap_geometry_stays_within_effective_track() {
+        let style = ScrollbarStyle::default();
+        let corner_gap = 16.0_f32;
+        let viewport = 600.0_f32;
+        let max_offset = 4_000.0_f32;
+        let effective_vp = viewport - corner_gap;
+
+        let geom =
+            ScrollbarGeometry::compute(max_offset, effective_vp, effective_vp + max_offset, &style);
+        assert!(geom.is_scrollable());
+        assert!(
+            geom.thumb_start + geom.thumb_length <= effective_vp - style.track_padding + 1e-4,
+            "thumb exceeded corner-gap-adjusted track"
+        );
+        let travel = geom.track_length - geom.thumb_length;
+        assert!((geom.scroll_delta_for_drag(travel) - max_offset).abs() < 1e-2);
     }
 }

@@ -50,18 +50,21 @@ impl Default for SmoothScrollConfig {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct ProgrammaticTween {
-    start: f32,
+    start: f64,
     elapsed: f32,
     duration: f32,
 }
 
 /// 1D smooth-scroll integrator with clamping, frame-rate independent wheel decay,
 /// and `ease_out_cubic` programmatic `scroll_to` tweening.
+///
+/// Internally stores `current`, `target`, and `max_offset` in `f64` so sub-pixel
+/// wheel steps remain exact even on lists exceeding `16,777,216 px` (1M+ items).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollPhysics {
-    current: f32,
-    target: f32,
-    max_offset: f32,
+    current: f64,
+    target: f64,
+    max_offset: f64,
     tween: Option<ProgrammaticTween>,
     config: SmoothScrollConfig,
 }
@@ -88,33 +91,66 @@ impl ScrollPhysics {
     /// Returns the current interpolated scroll offset.
     #[must_use]
     pub const fn current(&self) -> f32 {
+        self.current as f32
+    }
+
+    /// Returns the current interpolated scroll offset in `f64` precision.
+    #[must_use]
+    pub const fn current_f64(&self) -> f64 {
         self.current
     }
 
     /// Returns the target scroll offset.
     #[must_use]
     pub const fn target(&self) -> f32 {
+        self.target as f32
+    }
+
+    /// Returns the target scroll offset in `f64` precision.
+    #[must_use]
+    pub const fn target_f64(&self) -> f64 {
         self.target
     }
 
     /// Returns the maximum valid scroll offset (`>= 0.0`).
     #[must_use]
     pub const fn max_offset(&self) -> f32 {
+        self.max_offset as f32
+    }
+
+    /// Returns the maximum valid scroll offset (`>= 0.0`) in `f64` precision.
+    #[must_use]
+    pub const fn max_offset_f64(&self) -> f64 {
         self.max_offset
     }
 
-    /// Updates the maximum scroll offset and clamps both `current` and `target`.
+    /// Updates the maximum scroll offset and clamps `current`, `target`, and any active tween start.
     pub fn set_max_offset(&mut self, max_offset: f32) {
+        self.set_max_offset_f64(f64::from(max_offset));
+    }
+
+    /// Updates the maximum scroll offset in `f64` precision and clamps active state.
+    #[inline]
+    pub fn set_max_offset_f64(&mut self, max_offset: f64) {
         if !max_offset.is_finite() {
             return;
         }
         self.max_offset = max_offset.max(0.0);
         self.current = self.current.clamp(0.0, self.max_offset);
         self.target = self.target.clamp(0.0, self.max_offset);
+        if let Some(tween) = &mut self.tween {
+            tween.start = tween.start.clamp(0.0, self.max_offset);
+        }
     }
 
     /// Jumps immediately to `offset` without animation.
     pub fn jump_to(&mut self, offset: f32) {
+        self.jump_to_f64(f64::from(offset));
+    }
+
+    /// Jumps immediately to `offset` (`f64`) without animation.
+    #[inline]
+    pub fn jump_to_f64(&mut self, offset: f64) {
         if !offset.is_finite() {
             return;
         }
@@ -126,12 +162,18 @@ impl ScrollPhysics {
 
     /// Smoothly animates toward `offset` using an `ease_out_cubic` tween.
     pub fn scroll_to(&mut self, offset: f32) {
+        self.scroll_to_f64(f64::from(offset));
+    }
+
+    /// Smoothly animates toward `offset` (`f64`) using an `ease_out_cubic` tween.
+    #[inline]
+    pub fn scroll_to_f64(&mut self, offset: f64) {
         if !offset.is_finite() {
             return;
         }
         let clamped = offset.clamp(0.0, self.max_offset);
         self.target = clamped;
-        if (clamped - self.current).abs() <= self.config.stop_epsilon
+        if (clamped - self.current).abs() <= f64::from(self.config.stop_epsilon)
             || self.config.programmatic_duration_secs <= 0.0
         {
             self.current = clamped;
@@ -150,7 +192,7 @@ impl ScrollPhysics {
         if !offset.is_finite() {
             return;
         }
-        self.target = offset.clamp(0.0, self.max_offset);
+        self.target = f64::from(offset).clamp(0.0, self.max_offset);
     }
 
     /// Adjusts `current` and/or `target` for scroll anchoring when an item at
@@ -159,14 +201,16 @@ impl ScrollPhysics {
         if !item_top.is_finite() || !delta.is_finite() || delta == 0.0 {
             return;
         }
-        if item_top < self.current {
-            self.current = (self.current + delta).clamp(0.0, self.max_offset);
+        let top = f64::from(item_top);
+        let d = f64::from(delta);
+        if top < self.current {
+            self.current = (self.current + d).clamp(0.0, self.max_offset);
             if let Some(tween) = &mut self.tween {
-                tween.start = (tween.start + delta).clamp(0.0, self.max_offset);
+                tween.start = (tween.start + d).clamp(0.0, self.max_offset);
             }
         }
-        if item_top < self.target {
-            self.target = (self.target + delta).clamp(0.0, self.max_offset);
+        if top < self.target {
+            self.target = (self.target + d).clamp(0.0, self.max_offset);
         }
     }
 
@@ -189,11 +233,16 @@ impl ScrollPhysics {
         if self.tween.take().is_some() {
             self.target = self.current;
         }
-        let px = self.delta_to_pixels(delta);
+        let px = f64::from(self.delta_to_pixels(delta));
+        let remaining = self.target - self.current;
+        // Cancel residual momentum immediately when the user reverses scroll direction.
+        if remaining != 0.0 && px != 0.0 && remaining.signum() != px.signum() {
+            self.target = self.current;
+        }
         let unclamped = self.target + px;
         let clamped = unclamped.clamp(0.0, self.max_offset);
         self.target = clamped;
-        unclamped - clamped
+        (unclamped - clamped) as f32
     }
 
     /// Advances the smooth scroll animation by `dt_secs`.
@@ -205,13 +254,15 @@ impl ScrollPhysics {
             return self.is_animating();
         }
         let dt = dt_secs.max(0.0);
+        let eps = f64::from(self.config.stop_epsilon);
 
         if let Some(mut tween) = self.tween {
             tween.elapsed += dt;
-            let t = (tween.elapsed / tween.duration).clamp(0.0, 1.0);
+            let t = f64::from((tween.elapsed / tween.duration).clamp(0.0, 1.0));
             let inv = 1.0 - t;
             let eased = 1.0 - inv * inv * inv; // ease_out_cubic
-            self.current = tween.start + (self.target - tween.start) * eased;
+            self.current =
+                (tween.start + (self.target - tween.start) * eased).clamp(0.0, self.max_offset);
             if t >= 1.0 {
                 self.current = self.target;
                 self.tween = None;
@@ -222,7 +273,7 @@ impl ScrollPhysics {
         }
 
         let diff = self.target - self.current;
-        if diff.abs() <= self.config.stop_epsilon {
+        if diff.abs() <= eps {
             self.current = self.target;
             return false;
         }
@@ -233,10 +284,10 @@ impl ScrollPhysics {
         }
 
         // `0.5^x == 2^(-x)`: `exp2` avoids general-base `powf` overhead while remaining exact.
-        let factor = 1.0 - (-dt / self.config.smoothing_half_life_secs).exp2();
-        self.current += diff * factor;
+        let factor = 1.0 - f64::from((-dt / self.config.smoothing_half_life_secs).exp2());
+        self.current = (self.current + diff * factor).clamp(0.0, self.max_offset);
 
-        if (self.target - self.current).abs() <= self.config.stop_epsilon {
+        if (self.target - self.current).abs() <= eps {
             self.current = self.target;
             false
         } else {
@@ -248,7 +299,8 @@ impl ScrollPhysics {
     #[inline]
     #[must_use]
     pub fn is_animating(&self) -> bool {
-        self.tween.is_some() || (self.target - self.current).abs() > self.config.stop_epsilon
+        self.tween.is_some()
+            || (self.target - self.current).abs() > f64::from(self.config.stop_epsilon)
     }
 }
 
@@ -352,5 +404,64 @@ mod tests {
         physics.scroll_to(0.0);
         assert!(!physics.step(0.40));
         assert!(physics.current().abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn wheel_direction_reversal_cancels_residual_momentum() {
+        let mut physics = ScrollPhysics::new(SmoothScrollConfig::default());
+        physics.set_max_offset(2_000.0);
+        physics.apply_wheel(WheelDelta::Pixels(500.0));
+        assert!(physics.step(1.0 / 120.0));
+        let mid = physics.current();
+        assert!(physics.target() > mid + 100.0);
+
+        // Reversing direction immediately targets `mid - 40.0`, not `500.0 - 40.0`
+        physics.apply_wheel(WheelDelta::Pixels(-40.0));
+        assert!((physics.target() - (mid - 40.0).max(0.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn framerate_invariance_across_60_120_240hz() {
+        let simulate = |hz: usize, duration_secs: f32| -> f32 {
+            let mut p = ScrollPhysics::new(SmoothScrollConfig::default());
+            p.set_max_offset(5_000.0);
+            p.apply_wheel(WheelDelta::Pixels(400.0));
+            let dt = 1.0 / hz as f32;
+            let steps = (duration_secs * hz as f32).round() as usize;
+            for _ in 0..steps {
+                p.step(dt);
+            }
+            p.current()
+        };
+
+        for &t in &[0.05_f32, 0.15, 0.30] {
+            let p60 = simulate(60, t);
+            let p120 = simulate(120, t);
+            let p240 = simulate(240, t);
+            assert!(
+                (p60 - p120).abs() < 0.5,
+                "60Hz ({p60}) vs 120Hz ({p120}) diverged at t={t}"
+            );
+            assert!(
+                (p120 - p240).abs() < 0.5,
+                "120Hz ({p120}) vs 240Hz ({p240}) diverged at t={t}"
+            );
+        }
+    }
+
+    #[test]
+    fn f64_precision_preserves_subpixel_steps_at_50m_px() {
+        let mut p = ScrollPhysics::new(SmoothScrollConfig::default());
+        p.set_max_offset_f64(100_000_000.0);
+        p.jump_to_f64(50_000_000.0);
+
+        // At 50,000,000 px, `f32` ULP is 4.0 px and would completely drop a 0.5 px step.
+        // With `f64` internals, sub-pixel wheel steps advance accurately.
+        let overflow = p.apply_wheel(WheelDelta::Pixels(0.5));
+        assert!(overflow.abs() < f32::EPSILON);
+        assert!((p.target_f64() - 50_000_000.5).abs() < 1e-6);
+
+        while p.step(1.0 / 120.0) {}
+        assert!((p.current_f64() - 50_000_000.5).abs() < 1e-6);
     }
 }

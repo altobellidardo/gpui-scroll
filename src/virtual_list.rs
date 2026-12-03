@@ -132,7 +132,7 @@ impl VirtualMetrics {
         }
         *slot = clamped;
         let delta_f64 = f64::from(delta);
-        self.total_height += delta_f64;
+        self.total_height = (self.total_height + delta_f64).max(0.0);
         self.fenwick_add(index, delta_f64);
         delta
     }
@@ -144,12 +144,38 @@ impl VirtualMetrics {
         self.rebuild_fenwick();
     }
 
+    /// Prepends `count` items (initialized to `estimated_height`) to the start of the list,
+    /// preserving all existing measured heights at shifted indices.
+    ///
+    /// Returns the total added height in pixels, which callers can pass to
+    /// [`crate::ScrollPhysics::apply_anchor`] to keep the viewport anchored on the same item.
+    pub fn prepend(&mut self, count: usize) -> f32 {
+        if count == 0 {
+            return 0.0;
+        }
+        self.heights
+            .splice(0..0, std::iter::repeat_n(self.estimated_height, count));
+        self.fenwick.resize(self.heights.len() + 1, 0.0);
+        self.rebuild_fenwick();
+        (count as f64 * f64::from(self.estimated_height)) as f32
+    }
+
     /// Returns the top pixel offset of `index` in `O(log n)`.
     #[inline]
     #[must_use]
     pub fn item_offset(&self, index: usize) -> f32 {
+        self.item_offset_f64(index) as f32
+    }
+
+    /// Returns the top pixel offset of `index` in `f64` precision (`O(log n)`).
+    ///
+    /// Preserves exact sub-pixel relative offsets even when `total_height` exceeds
+    /// `f32`'s exact integer limit (`16,777,216 px`, e.g. lists with 10M+ items).
+    #[inline]
+    #[must_use]
+    pub fn item_offset_f64(&self, index: usize) -> f64 {
         let clamped = index.min(self.heights.len());
-        self.prefix_sum(clamped) as f32
+        self.prefix_sum(clamped)
     }
 
     /// Finds the first item index whose bottom edge is strictly greater than `scroll_offset`.
@@ -236,7 +262,7 @@ impl VirtualMetrics {
         let above = scroll_offset.is_finite() && self.item_offset(index) < scroll_offset;
         self.heights[index] = clamped;
         let delta_f64 = f64::from(delta);
-        self.total_height += delta_f64;
+        self.total_height = (self.total_height + delta_f64).max(0.0);
         self.fenwick_add(index, delta_f64);
         if above { delta } else { 0.0 }
     }
@@ -521,5 +547,54 @@ mod tests {
         let s3 = metrics.active_sticky_header(1000.0, &stickies).unwrap();
         assert_eq!(s3.index, 10);
         assert!(s3.top_offset.abs() < 1e-3);
+    }
+
+    #[test]
+    fn zero_height_items_never_loop_or_go_negative() {
+        let mut metrics = VirtualMetrics::new(20, 40.0);
+        for i in 0..10 {
+            metrics.set_measured_height(i, 0.0);
+        }
+        assert_eq!(metrics.index_at_offset(0.0), 0);
+        assert_eq!(metrics.index_at_offset(10.0), 10);
+        for i in 10..20 {
+            metrics.set_measured_height(i, 0.0);
+        }
+        assert!(metrics.total_height() >= 0.0);
+        assert_eq!(metrics.index_at_offset(5.0), 19);
+    }
+
+    #[test]
+    fn prepend_shifts_offsets_and_preserves_anchor() {
+        let mut metrics = VirtualMetrics::new(100, 50.0);
+        metrics.set_measured_height(20, 120.0);
+        let old_top_of_20 = metrics.item_offset(20);
+        assert!((old_top_of_20 - 1000.0).abs() < 1e-3);
+
+        // Prepend 50 older items (50 * 50px = 2500px)
+        let added = metrics.prepend(50);
+        assert!((added - 2500.0).abs() < 1e-3);
+        assert_eq!(metrics.len(), 150);
+        // Old item 20 is now at index 70 with its measured height preserved
+        assert!((metrics.item_height(70).unwrap() - 120.0).abs() < 1e-3);
+        assert!((metrics.item_offset(70) - (old_top_of_20 + added)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn fenwick_drift_stays_negligible_after_100k_updates() {
+        let n = 2_000;
+        let mut metrics = VirtualMetrics::new(n, 48.0);
+        let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
+        for _ in 0..100_000 {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let ix = (seed as usize) % n;
+            let h = 16.0 + ((seed >> 32) % 1985) as f32;
+            metrics.set_measured_height(ix, h);
+        }
+        let exact_sum: f64 = (0..n)
+            .map(|i| f64::from(metrics.item_height(i).unwrap()))
+            .sum();
+        assert!((f64::from(metrics.total_height()) - exact_sum).abs() < 1e-1);
+        assert!((f64::from(metrics.item_offset(n)) - exact_sum).abs() < 1e-1);
     }
 }

@@ -122,6 +122,7 @@ struct NativeScrollbarInner {
     y: NativeTrackState,
     x: NativeTrackState,
     style: ScrollbarStyle,
+    has_measured: bool,
     corner_gap: f32,
     last_tick: Option<Instant>,
 }
@@ -138,6 +139,7 @@ impl NativeScrollbarState {
                 y: NativeTrackState::default(),
                 x: NativeTrackState::default(),
                 style: ScrollbarStyle::default(),
+                has_measured: false,
                 corner_gap: 0.0,
                 last_tick: None,
             })),
@@ -171,6 +173,15 @@ impl NativeScrollbarState {
         let max_y = f32::from(max_off.height).max(0.0);
 
         let mut keep_animating = false;
+        let has_size = vw > 0.0 || vh > 0.0;
+        if has_size {
+            inner.has_measured = true;
+        } else if !inner.has_measured {
+            // Schedule a single layout-sync frame so native scrollbars appear immediately
+            // on first render without spinning when minimized (0x0).
+            inner.has_measured = true;
+            keep_animating = true;
+        }
 
         if axis.allows_y() {
             if (off_y - inner.y.last_offset).abs() > 0.25 {
@@ -397,17 +408,7 @@ impl RenderOnce for ScrollbarWrapper {
             .min_h_0()
             .min_w_0()
             .on_mouse_move(move |event, window, _cx| {
-                if event.pressed_button != Some(MouseButton::Left) {
-                    handle_native_drag_end(&move_state, window);
-                    return;
-                }
-                handle_native_drag_move(
-                    &move_state,
-                    &move_handle,
-                    f32::from(event.position.x),
-                    f32::from(event.position.y),
-                    window,
-                );
+                handle_native_drag_move(&move_state, &move_handle, event, window);
             })
             .on_mouse_up(MouseButton::Left, move |_event, window, _cx| {
                 handle_native_drag_end(&up_state, window);
@@ -447,8 +448,7 @@ impl RenderOnce for ScrollbarWrapper {
 fn handle_native_drag_move(
     state: &NativeScrollbarState,
     gpui_handle: &ScrollHandle,
-    pointer_x: f32,
-    pointer_y: f32,
+    event: &gpui::MouseMoveEvent,
     window: &mut Window,
 ) {
     let mut inner = state.inner.borrow_mut();
@@ -456,6 +456,21 @@ fn handle_native_drag_move(
     if !inner.y.dragging && !inner.x.dragging {
         return;
     }
+    if event.pressed_button != Some(MouseButton::Left) {
+        if inner.y.dragging {
+            inner.y.dragging = false;
+            inner.y.visibility.set_dragging(false);
+        }
+        if inner.x.dragging {
+            inner.x.dragging = false;
+            inner.x.visibility.set_dragging(false);
+        }
+        inner.last_tick = Some(Instant::now());
+        window.refresh();
+        return;
+    }
+    let pointer_x = f32::from(event.position.x);
+    let pointer_y = f32::from(event.position.y);
 
     let bounds = gpui_handle.bounds();
     let max_off = gpui_handle.max_offset();
@@ -548,7 +563,9 @@ fn build_native_track_y(
     let down_state = state.clone();
     let down_handle = gpui_handle.clone();
 
-    let render_geom = geometry_with_corner_gap(snap.geom, snap.track.last_offset, corner_gap);
+    let style = state.inner.borrow().style;
+    let render_geom =
+        geometry_with_corner_gap(snap.geom, snap.track.last_offset, corner_gap, &style);
 
     div()
         .id(track_id)
@@ -566,8 +583,13 @@ fn build_native_track_y(
             window.refresh();
         })
         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-            cx.stop_propagation();
             let mut inner = down_state.inner.borrow_mut();
+            let visible =
+                theme.always_visible || inner.y.hovered || inner.y.visibility.opacity() > 0.05;
+            if !visible {
+                return;
+            }
+            cx.stop_propagation();
             let bounds = down_handle.bounds();
             let max_off = down_handle.max_offset();
             let cur_off = down_handle.offset();
@@ -620,7 +642,9 @@ fn build_native_track_x(
     let down_state = state.clone();
     let down_handle = gpui_handle.clone();
 
-    let render_geom = geometry_with_corner_gap(snap.geom, snap.track.last_offset, corner_gap);
+    let style = state.inner.borrow().style;
+    let render_geom =
+        geometry_with_corner_gap(snap.geom, snap.track.last_offset, corner_gap, &style);
 
     div()
         .id(track_id)
@@ -638,8 +662,13 @@ fn build_native_track_x(
             window.refresh();
         })
         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-            cx.stop_propagation();
             let mut inner = down_state.inner.borrow_mut();
+            let visible =
+                theme.always_visible || inner.x.hovered || inner.x.visibility.opacity() > 0.05;
+            if !visible {
+                return;
+            }
+            cx.stop_propagation();
             let bounds = down_handle.bounds();
             let max_off = down_handle.max_offset();
             let cur_off = down_handle.offset();

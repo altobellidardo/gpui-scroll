@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-03
+
+### Added
+- `physics` / `state` / `virtual_list`: Internal `f64` precision in `ScrollPhysics` (`current_f64`, `target_f64`, `max_offset_f64`, `set_max_offset_f64`, `jump_to_f64`, `scroll_to_f64`, `ScrollState::offset_f64`, `VirtualMetrics::item_offset_f64`) preserving sub-pixel accuracy past `50,000,000 px` (1M+ items).
+- `gpui_ext`: Full horizontal parity on `ScrollAreaHandle` (`max_offset_x`, `distance_from_right`, `is_at_left`, `is_at_right`, `progress_x`, `timeline_x`, `scroll_to_x`, `jump_to_x`, `scroll_to_left`, `scroll_to_right`).
+- `virtual_list` / `gpui_virtual`: `VirtualMetrics::prepend` and `VirtualListHandle::prepend_items` with automatic scroll anchoring for upward infinite scroll.
+- `state`: `ScrollState::is_scroll_animating()`, `ScrollState::scrollbar_style()`, and `ScrollState::retarget()`.
+
+### Fixed
+- **Trackpad & wheel feel:** Immediately cancel residual momentum on `TouchPhase::Started` and on sudden wheel direction reversal.
+- **Snap & HiDPI timing:** Separated pure scroll physics (`is_scroll_animating()`) from scrollbar auto-hide fade so `ScrollSnap`, `pending_target` cleanup, and physical-pixel HiDPI snapping happen immediately on settle instead of waiting 1s for auto-hide.
+- **`VirtualList` convergence & sticky headers:** Added `pending_target` post-layout convergence for `scroll_to_index`/`jump_to_index`, fixed sticky header `build_row_probe` measurement, prevented `ScrollSnap` from fighting `StickToBottom`, optimized `sync_and_tick` from `O(V log N)` to `O(log N + V)` with HiDPI physical-grid snapping, and avoided re-sorting already-sorted `sticky_headers`.
+- **`ScrollArea` layout & initial scroll:** Fixed `content_interceptor` using `min_w_full().min_h_full()` for `Horizontal`/`Both` axes, deferred pre-measurement `scroll_to`/`jump_to`/`scroll_to_bottom` calls until first layout, preserved custom `ScrollbarStyle` in 2D `corner_gap`, applied `with_physics`/`with_scrollbar_style`/`with_chaining` to both axes, and restricted `Space` key scrolling to direct focus without modifiers.
+- **Hitbox & edge-case hardening:** Hidden auto-hide scrollbar tracks no longer intercept clicks on underlying buttons; `ScrollbarWrapper` schedules a single initial layout-sync frame; `ScrollState::update_bounds` ignores non-finite bounds; `ScrollbarGeometry::compute` preserves true `max_offset` when `viewport < 2 * track_padding`; `ScrollPhysics::set_max_offset` clamps active `tween.start`.
+
 ## [0.5.1] - 2026-12-03
 
 ### Added
