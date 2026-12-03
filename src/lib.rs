@@ -1,22 +1,33 @@
 //! # `gpui-scroll`
 //!
-//! Batteries-included smooth scrolling, overlay scrollbars, and variable-height
-//! virtualization for [GPUI](https://www.gpui.rs/).
+//! Batteries-included smooth scrolling, overlay & reserved-space scrollbars,
+//! `O(log n)` variable-height virtualization, and scroll-driven animations for
+//! [GPUI](https://www.gpui.rs/).
 //!
-//! The crate is organized into four core building blocks that work both with
-//! GPUI and standalone (`default-features = false`) for fast, deterministic unit
-//! testing:
+//! ## Architecture
 //!
-//! - [`physics`]: Frame-rate independent smooth scrolling, high-res wheel
-//!   normalization, and rubber-band overscroll math.
-//! - [`scrollbar`]: Overlay scrollbar thumb geometry, min-size clamping,
-//!   drag-to-offset mapping, and auto-hide opacity state machine.
-//! - [`virtual_list`]: `O(log n)` variable-height virtualization backed by a
-//!   Fenwick tree.
-//! - [`state`]: Unified [`state::ScrollState`] with [`state::StickToBottom`]
-//!   and nested scroll chaining.
+//! The crate separates its **zero-dependency pure-Rust engine** (available with
+//! `default-features = false` for headless tests, WASM, or custom GPUI forks) from
+//! its **GPUI rendering layer** (enabled by default via the `gpui` feature):
 //!
-//! ## Example
+//! - [`physics`]: Frame-rate independent smooth scrolling, wheel normalization,
+//!   interruptible `ease_out_cubic` programmatic tweens, and `rubber_band` math.
+//! - [`scrollbar`]: Thumb geometry, min-size clamping, drag-to-offset mapping,
+//!   and auto-hide opacity state machine.
+//! - [`virtual_list`]: Fenwick-tree backed [`VirtualMetrics`] (`O(log n)` updates,
+//!   visible ranges, scroll anchoring, CSS-like [`ScrollSnap`], and sticky headers).
+//! - [`state`]: Unified [`ScrollState`] with [`StickToBottom`], [`ScrollChaining`],
+//!   [`EdgeThresholdTracker`], and [`ScrollLatching`].
+//! - [`timeline`]: CSS-inspired [`ScrollTimeline`] and [`ViewTimeline`] with
+//!   `prefers-reduced-motion` support.
+//! - `gpui_native` *(feature `gpui`)*: Zero-state `ScrollableExt` extension trait
+//!   (`.with_scrollbar(&handle)`) directly on native `gpui::ScrollHandle` and
+//!   `UniformListScrollHandle`.
+//! - `gpui_ext` *(feature `gpui`)*: Smooth `ScrollArea` (1D & 2D with `Shift+Wheel`,
+//!   corner gap, `Overlay` vs `Reserved` layout, `Jump` vs `Page` track click, themes).
+//! - `gpui_virtual` *(feature `gpui`)*: `VirtualList` for 100k–1M+ variable-height rows.
+//!
+//! ## Quick Start — Pure-Rust Core (Runnable)
 //!
 //! ```rust
 //! use gpui_scroll::{ScrollState, StickToBottom, VirtualMetrics, WheelDelta};
@@ -32,6 +43,22 @@
 //!
 //! let visible = metrics.visible_range(state.offset(), 600.0, 2);
 //! assert!(!visible.is_empty());
+//! ```
+//!
+//! ## Quick Start — One-Line Native GPUI Scrollbar
+//!
+//! ```rust,ignore
+//! use gpui_scroll::{ScrollableExt, ScrollbarLayout, TrackClickBehavior};
+//!
+//! div()
+//!     .id("feed")
+//!     .size_full()
+//!     .overflow_y_scroll()
+//!     .track_scroll(&self.scroll_handle)
+//!     .children(rows)
+//!     .with_scrollbar("feed-sb", &self.scroll_handle)
+//!     .scrollbar_layout(ScrollbarLayout::Reserved)
+//!     .track_click(TrackClickBehavior::Page)
 //! ```
 
 #![forbid(unsafe_code)]

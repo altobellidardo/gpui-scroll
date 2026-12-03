@@ -1,4 +1,20 @@
-//! Unified scroll state with `StickToBottom` and nested scroll chaining.
+//! Unified scroll state with `StickToBottom`, nested `ScrollChaining`,
+//! infinite-scroll `EdgeThresholdTracker`, and `ScrollLatching`.
+//!
+//! # Example
+//! ```rust
+//! use gpui_scroll::{ScrollChaining, ScrollState, StickToBottom, WheelDelta};
+//!
+//! let mut state = ScrollState::new()
+//!     .with_chaining(ScrollChaining::Contain)
+//!     .with_stick_to_bottom(StickToBottom::enabled(24.0));
+//! state.update_bounds(500.0, 2_000.0);
+//! assert!(state.stick_to_bottom().is_pinned());
+//!
+//! // Overflow deltas are swallowed when `ScrollChaining::Contain` is active:
+//! let leftover = state.on_wheel(WheelDelta::Pixels(500.0));
+//! assert!(leftover.abs() < f32::EPSILON);
+//! ```
 
 use crate::physics::{ScrollPhysics, SmoothScrollConfig, WheelDelta};
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle, ScrollbarVisibility};

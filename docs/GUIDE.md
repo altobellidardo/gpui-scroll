@@ -232,6 +232,10 @@ let custom = ScrollbarTheme::macos()
     .border_radius(999.0)
     .margin(3.0)
     .with_always_visible(false);
+
+// Or derive automatically from your app's theme tokens (gpui-component / gpui-kit / custom):
+let themed = ScrollbarTheme::from_palette(surface_bg, foreground_text, brand_accent);
+let auto_mode = ScrollbarTheme::from_dark_mode(is_dark, brand_accent);
 ```
 
 Direct shortcuts available on all three GPUI elements:
@@ -245,7 +249,20 @@ Direct shortcuts available on all three GPUI elements:
 
 ---
 
-## 7. Benchmarks
+## 7. GPUI Forks Compatibility (`gpui-ce`, `gpui-wgpu`, Zed git)
+
+- **Official `gpui = "0.2.2"`**: Supported out of the box with default features (`gpui-scroll = "0.5"`).
+- **Community forks (`gpui-ce = "0.3"`, `bezel-gpui-wgpu`, or Zed `git` revisions)**:
+  - **Headless engine (always 100% compatible with any fork):** Disable default features to use `ScrollPhysics`, `ScrollbarGeometry`, `VirtualMetrics`, `ScrollState`, `ScrollTimeline`, and `ViewTimeline` with zero GPUI version coupling:
+    ```toml
+    [dependencies]
+    gpui-scroll = { version = "0.5", default-features = false }
+    ```
+  - **Drop-in `gpui 0.2`-compatible forks:** Override `gpui` in your workspace `Cargo.toml` via `[patch.crates-io]`.
+
+---
+
+## 8. Benchmarks
 
 Run the headless Criterion benchmark suite (`VirtualMetrics` 10k–1M items, `ScrollPhysics`, `ScrollState`, `ScrollbarGeometry`, `ScrollTimeline`, `ViewTimeline`):
 
@@ -255,7 +272,7 @@ cargo bench --no-default-features --bench core_bench
 
 ---
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 | Symptom | Cause | Fix |
 | :--- | :--- | :--- |

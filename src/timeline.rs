@@ -4,6 +4,18 @@
 //! this module lets you map scroll positions and item viewport visibility directly to visual
 //! properties (collapsing headers, reading progress bars, parallax, entry/exit reveals) with
 //! built-in `prefers-reduced-motion` support.
+//!
+//! # Example
+//! ```rust
+//! use gpui_scroll::{Easing, ScrollRange, ScrollTimeline, ViewTimeline};
+//!
+//! let tl = ScrollTimeline::new(75.0, 1_000.0);
+//! let header_h = tl.map(&ScrollRange::Pixels(0.0..150.0), 120.0..48.0, Easing::Linear);
+//! assert!((header_h - 84.0).abs() < 1e-3);
+//!
+//! let vt = ViewTimeline::new(1_000.0, 100.0, 800.0, 500.0);
+//! assert!((vt.entry_exit_opacity(Easing::EaseOutCubic) - 1.0).abs() < 1e-4);
+//! ```
 
 use std::ops::Range;
 

@@ -1,4 +1,16 @@
 //! Frame-rate independent smooth scrolling and wheel normalization.
+//!
+//! # Example
+//! ```rust
+//! use gpui_scroll::{ScrollPhysics, SmoothScrollConfig, WheelDelta};
+//!
+//! let mut physics = ScrollPhysics::new(SmoothScrollConfig::default());
+//! physics.set_max_offset(1_000.0);
+//! physics.apply_wheel(WheelDelta::Lines(3.0));
+//!
+//! while physics.step(1.0 / 120.0) {}
+//! assert!((physics.current() - 144.0).abs() < 1e-3);
+//! ```
 
 /// Incoming scroll delta from a mouse wheel or trackpad.
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -1,4 +1,14 @@
 //! Overlay scrollbar geometry, clamping, and auto-hide state machine.
+//!
+//! # Example
+//! ```rust
+//! use gpui_scroll::{ScrollbarGeometry, ScrollbarStyle};
+//!
+//! let style = ScrollbarStyle::default();
+//! let geom = ScrollbarGeometry::compute(500.0, 600.0, 5_000.0, &style);
+//! assert!(geom.is_scrollable());
+//! assert!(geom.thumb_length >= style.min_thumb_length);
+//! ```
 
 /// Visual and behavioral configuration for an overlay scrollbar.
 #[derive(Debug, Clone, Copy, PartialEq)]

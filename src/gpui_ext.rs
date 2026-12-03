@@ -199,6 +199,39 @@ impl ScrollbarTheme {
         Self::macos().with_always_visible(true)
     }
 
+    /// Generates a balanced scrollbar theme directly from your app's color tokens
+    /// (works seamlessly with `gpui-component`, `gpui-kit`, or any custom light/dark palette
+    /// without adding extra dependencies).
+    ///
+    /// Uses `foreground` at graduated opacities for idle/hover states, `accent` for active
+    /// dragging, and a subtle `foreground` tint for the hovered track.
+    #[must_use]
+    pub fn from_palette(surface: Hsla, foreground: Hsla, accent: Hsla) -> Self {
+        let is_dark = surface.l < 0.5;
+        let idle_alpha = if is_dark { 0.36 } else { 0.28 };
+        let hover_alpha = if is_dark { 0.60 } else { 0.48 };
+        let track_hover_alpha = if is_dark { 0.06 } else { 0.05 };
+        Self {
+            thumb_color: hsla(foreground.h, foreground.s, foreground.l, idle_alpha),
+            thumb_hover_color: hsla(foreground.h, foreground.s, foreground.l, hover_alpha),
+            thumb_drag_color: hsla(accent.h, accent.s, accent.l, 0.90),
+            track_color: hsla(0.0, 0.0, 0.0, 0.0),
+            track_hover_color: hsla(foreground.h, foreground.s, foreground.l, track_hover_alpha),
+            ..Self::macos()
+        }
+    }
+
+    /// Convenience helper for apps with a light/dark mode toggle and a single brand `accent`.
+    #[must_use]
+    pub fn from_dark_mode(is_dark: bool, accent: Hsla) -> Self {
+        let (surface, fg) = if is_dark {
+            (hsla(0.0, 0.0, 0.08, 1.0), hsla(0.0, 0.0, 0.92, 1.0))
+        } else {
+            (hsla(0.0, 0.0, 0.98, 1.0), hsla(0.0, 0.0, 0.14, 1.0))
+        };
+        Self::from_palette(surface, fg, accent)
+    }
+
     /// Sets the idle thumb color.
     #[must_use]
     pub const fn thumb_color(mut self, color: Hsla) -> Self {

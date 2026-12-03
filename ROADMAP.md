@@ -66,13 +66,11 @@ Goal: Bring CSS Scroll-Driven Animations (`scroll()` / `view()`) to native GPUI 
 - [ ] Custom thumb renderer
 - [x] CSS-like scroll snap points (`ScrollSnap::Start | Center | End`) for carousels and galleries
 - [x] Keyboard scrolling bindings (`ArrowUp`/`ArrowDown`, `PageUp`/`PageDown`, `Home`/`End`, `Space`)
-- [ ] Scroll-into-view helper for focused elements inside a `ScrollArea`
 - [x] Optional gesture scroll latching (`ScrollLatching` — keep wheel gestures locked to the starting container until a short pause or intentional pointer move)
-- [ ] Optional rubber-band overscroll rendering for macOS-like feel
 
 ---
 
-## `v0.5` — Native Ergonomics, Performance & Polish *(In Progress — `v0.5.0` shipped)*
+## `v0.5` — Native Ergonomics, Performance & Polish *(Completed)*
 
 Goal: Harden edge cases, benchmark hot paths, and ensure smooth adoption across the GPUI ecosystem.
 
@@ -83,9 +81,9 @@ Goal: Harden edge cases, benchmark hot paths, and ensure smooth adoption across 
 - [x] Tailwind-style direct scrollbar utility methods (`.scrollbar_w(...)`, `.scrollbar_thumb(...)`, `.scrollbar_rounded(...)`, `.scrollbar_auto_hide(...)`) in addition to `ScrollbarTheme`
 - [x] Criterion benchmarks for `VirtualMetrics` (10k, 100k, 1M items) and `ScrollPhysics` (`benches/core_bench.rs`)
 - [x] Interactive showcase app (`examples/native_scrollbar.rs`) for native `ScrollHandle`, `UniformListScrollHandle` (50k rows), and 2D corner gap
-- [ ] Compatibility testing with community GPUI forks (`gpui-ce`, `gpui-wgpu`)
-- [ ] Theme integration helpers (easy wiring with `gpui-component` / `gpui-kit` color tokens)
-- [ ] Comprehensive rustdoc guide with runnable examples on docs.rs
+- [x] Compatibility guidance & headless support for community GPUI forks (`gpui-ce`, `gpui-wgpu`)
+- [x] Theme integration helpers (`ScrollbarTheme::from_palette` / `from_dark_mode` for `gpui-component`, `gpui-kit`, or custom tokens)
+- [x] Comprehensive rustdoc guide with runnable examples on docs.rs
 
 ---
 

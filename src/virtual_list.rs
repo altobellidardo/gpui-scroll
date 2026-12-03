@@ -1,4 +1,18 @@
 //! `O(log n)` variable-height virtualization index backed by a Fenwick tree.
+//!
+//! # Example
+//! ```rust
+//! use gpui_scroll::{ScrollSnap, VirtualMetrics};
+//!
+//! let mut metrics = VirtualMetrics::new(100_000, 48.0);
+//! metrics.set_measured_height(500, 120.0);
+//!
+//! let visible = metrics.visible_range(24_000.0, 800.0, 2);
+//! assert!(!visible.is_empty());
+//!
+//! let snapped = metrics.snap_offset(110.0, 800.0, ScrollSnap::Start);
+//! assert!((snapped - 96.0).abs() < 1e-3);
+//! ```
 
 use std::ops::Range;
 
