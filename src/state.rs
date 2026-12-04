@@ -400,6 +400,12 @@ impl ScrollState {
         self.physics.current()
     }
 
+    /// Returns the current target scroll offset.
+    #[must_use]
+    pub const fn target(&self) -> f32 {
+        self.physics.target()
+    }
+
     /// Returns the current interpolated scroll offset in `f64` precision.
     #[must_use]
     pub const fn offset_f64(&self) -> f64 {

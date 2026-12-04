@@ -92,6 +92,89 @@ pub(crate) fn latch_note_pointer_move(window_id: gpui::WindowId, pos: (f32, f32)
     });
 }
 
+const PAGE_HOLD_INITIAL_DELAY: Duration = Duration::from_millis(380);
+const PAGE_HOLD_REPEAT_INTERVAL: Duration = Duration::from_millis(90);
+
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct PageHoldState {
+    pub(crate) generation: u64,
+    pub(crate) active: bool,
+    pub(crate) is_vertical: bool,
+    pub(crate) pointer_pos: f32,
+    pub(crate) direction: f32,
+}
+
+impl PageHoldState {
+    pub(crate) fn start(&mut self, is_vertical: bool, pointer_pos: f32, direction: f32) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.active = true;
+        self.is_vertical = is_vertical;
+        self.pointer_pos = pointer_pos;
+        self.direction = direction;
+        self.generation
+    }
+
+    pub(crate) fn cancel(&mut self) -> bool {
+        if self.active {
+            self.active = false;
+            self.generation = self.generation.wrapping_add(1);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Returns `true` while `local_pos` remains on the initial `direction` side of the thumb
+/// so hold-to-repeat stops cleanly once the thumb reaches the pointer (zero oscillation).
+#[inline]
+pub(crate) fn page_hold_should_continue(
+    local_pos: f32,
+    geom: ScrollbarGeometry,
+    direction: f32,
+) -> bool {
+    if !geom.is_scrollable() {
+        return false;
+    }
+    if direction < 0.0 {
+        local_pos < geom.thumb_start
+    } else {
+        local_pos > geom.thumb_start + geom.thumb_length
+    }
+}
+
+/// Spawns a lightweight background timer loop that repeats page steps while the user
+/// holds down the mouse button on an empty scrollbar track in `TrackClickBehavior::Page` mode.
+pub(crate) fn spawn_page_hold_repeat(
+    window: &Window,
+    cx: &App,
+    mut step: impl FnMut(&mut Window) -> bool + 'static,
+) {
+    window
+        .spawn(cx, async move |cx| {
+            cx.background_executor()
+                .timer(PAGE_HOLD_INITIAL_DELAY)
+                .await;
+            loop {
+                let keep_going = cx.update(|window, _| step(window)).unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(PAGE_HOLD_REPEAT_INTERVAL)
+                    .await;
+            }
+        })
+        .detach();
+}
+
+#[inline]
+pub(crate) fn wake_frame_clock(last_tick: &mut Option<Instant>, was_animating: bool) {
+    if !was_animating || last_tick.is_none() {
+        *last_tick = Some(Instant::now());
+    }
+}
+
 /// Mounts a zero-size canvas during `paint` that captures mouse move/up events
 /// across the entire GPUI window while a scrollbar thumb drag is active.
 pub(crate) fn build_window_drag_capture(
@@ -482,6 +565,7 @@ struct ScrollAreaInner {
     last_tick: Option<Instant>,
     latch_id: u64,
     fade_timer_active: Rc<Cell<bool>>,
+    page_hold: PageHoldState,
 }
 
 /// Cloneable controller for a GPUI [`ScrollArea`].
@@ -526,6 +610,7 @@ impl ScrollAreaHandle {
                 last_tick: None,
                 latch_id: next_latch_id(),
                 fade_timer_active: Rc::new(Cell::new(false)),
+                page_hold: PageHoldState::default(),
             })),
         }
     }
@@ -641,13 +726,15 @@ impl ScrollAreaHandle {
     /// applied once real viewport/content bounds are measured.
     pub fn scroll_to(&self, offset_y: f32) {
         let mut inner = self.inner.borrow_mut();
+        let was_animating =
+            inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
         if inner.has_measured {
             inner.pending_scroll_y = None;
             inner.state.scroll_to(offset_y);
         } else {
             inner.pending_scroll_y = Some(PendingScroll::ScrollTo(offset_y));
         }
-        inner.last_tick = Some(Instant::now());
+        wake_frame_clock(&mut inner.last_tick, was_animating);
     }
 
     /// Immediately jumps to `offset_y` pixels from the top without animation.
@@ -674,15 +761,17 @@ impl ScrollAreaHandle {
     /// Safe to call in `new()` before the first layout pass.
     pub fn scroll_to_bottom(&self) {
         let mut inner = self.inner.borrow_mut();
+        let was_animating =
+            inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
         if !inner.has_measured {
             inner.pending_scroll_y = Some(PendingScroll::ScrollToBottom);
-            inner.last_tick = Some(Instant::now());
+            wake_frame_clock(&mut inner.last_tick, was_animating);
             return;
         }
         inner.pending_scroll_y = None;
         let max = inner.state.scrollbar_geometry().max_offset;
         inner.state.scroll_to(max);
-        inner.last_tick = Some(Instant::now());
+        wake_frame_clock(&mut inner.last_tick, was_animating);
     }
 
     /// Returns the maximum horizontal scroll offset in pixels.
@@ -735,8 +824,10 @@ impl ScrollAreaHandle {
     /// Smoothly animates horizontally to `offset_x` pixels from the left edge.
     pub fn scroll_to_x(&self, offset_x: f32) {
         let mut inner = self.inner.borrow_mut();
+        let was_animating =
+            inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
         inner.state_x.scroll_to(offset_x);
-        inner.last_tick = Some(Instant::now());
+        wake_frame_clock(&mut inner.last_tick, was_animating);
     }
 
     /// Immediately jumps horizontally to `offset_x` pixels without animation.
@@ -896,6 +987,7 @@ impl ScrollAreaHandle {
                 opacity: inner.state_x.scrollbar_opacity(),
                 track: inner.x_track,
             },
+            page_holding: inner.page_hold.active,
         }
     }
 }
@@ -964,6 +1056,7 @@ struct AxisSnapshot {
 struct TickSnapshot {
     y: AxisSnapshot,
     x: AxisSnapshot,
+    page_holding: bool,
 }
 
 /// Convenience constructor for [`ScrollArea`].
@@ -1298,7 +1391,7 @@ impl RenderOnce for ScrollArea {
                 );
             });
         }
-        if snap.y.track.dragging || snap.x.track.dragging {
+        if snap.y.track.dragging || snap.x.track.dragging || snap.page_holding {
             wrapper = wrapper.child(build_window_drag_capture(
                 move |event, window| handle_drag_move(&move_handle, event, window),
                 move |window| handle_drag_end(&up_handle, window),
@@ -1393,6 +1486,7 @@ fn handle_area_wheel(
         window.refresh();
     }
 
+    let was_animating = inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
     let mut consumed = false;
     let mut any_input = false;
 
@@ -1400,11 +1494,13 @@ fn handle_area_wheel(
         let dx = from_gpui_scroll_delta_x(event.delta, shift);
         if wheel_delta_is_nonzero(dx) {
             any_input = true;
+            let prev_target_x = inner.state_x.target();
             let leftover_x = inner.state_x.on_wheel(dx);
             if !smooth {
                 inner.state_x.settle_scroll();
             }
-            if leftover_x.abs() < f32::EPSILON {
+            let moved_x = (inner.state_x.target() - prev_target_x).abs() > f32::EPSILON;
+            if moved_x || leftover_x.abs() < f32::EPSILON {
                 consumed = true;
             }
         }
@@ -1413,21 +1509,25 @@ fn handle_area_wheel(
         let dy = from_gpui_scroll_delta_y(event.delta);
         if wheel_delta_is_nonzero(dy) {
             any_input = true;
+            let prev_target_y = inner.state.target();
             let leftover_y = inner.state.on_wheel(dy);
             if !smooth {
                 inner.state.settle_scroll();
             }
-            if leftover_y.abs() < f32::EPSILON {
+            let moved_y = (inner.state.target() - prev_target_y).abs() > f32::EPSILON;
+            if moved_y || leftover_y.abs() < f32::EPSILON {
                 consumed = true;
             }
         }
     }
 
     if any_input && consumed {
-        inner.last_tick = Some(Instant::now());
-        let x = inner.state_x.offset();
-        let y = inner.state.offset();
-        inner.gpui_handle.set_offset(point(px(-x), px(-y)));
+        wake_frame_clock(&mut inner.last_tick, was_animating);
+        if !smooth {
+            let x = inner.state_x.offset();
+            let y = inner.state.offset();
+            inner.gpui_handle.set_offset(point(px(-x), px(-y)));
+        }
         window.refresh();
     }
     consumed
@@ -1449,6 +1549,7 @@ fn handle_area_key(
         return false;
     }
     let mut inner = handle.inner.borrow_mut();
+    let was_animating = inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
     let vh = f32::from(inner.gpui_handle.bounds().size.height).max(400.0);
     match key {
         "up" if axis.allows_y() => {
@@ -1478,7 +1579,7 @@ fn handle_area_key(
         }
         _ => return false,
     }
-    inner.last_tick = Some(Instant::now());
+    wake_frame_clock(&mut inner.last_tick, was_animating);
     window.refresh();
     true
 }
@@ -1500,24 +1601,39 @@ pub(crate) fn geometry_with_corner_gap(
 
 fn handle_drag_move(handle: &ScrollAreaHandle, event: &gpui::MouseMoveEvent, window: &mut Window) {
     let mut inner = handle.inner.borrow_mut();
-    if !inner.y_track.dragging && !inner.x_track.dragging {
+    if !inner.y_track.dragging && !inner.x_track.dragging && !inner.page_hold.active {
         return;
     }
     if event.pressed_button != Some(MouseButton::Left) {
+        let mut changed = inner.page_hold.cancel();
         if inner.y_track.dragging {
             inner.y_track.dragging = false;
             inner.state.visibility_mut().set_dragging(false);
+            changed = true;
         }
         if inner.x_track.dragging {
             inner.x_track.dragging = false;
             inner.state_x.visibility_mut().set_dragging(false);
+            changed = true;
         }
-        inner.last_tick = Some(Instant::now());
-        window.refresh();
+        if changed {
+            inner.last_tick = Some(Instant::now());
+            window.refresh();
+        }
         return;
     }
     let pointer_x = f32::from(event.position.x);
     let pointer_y = f32::from(event.position.y);
+    if inner.page_hold.active {
+        inner.page_hold.pointer_pos = if inner.page_hold.is_vertical {
+            pointer_y
+        } else {
+            pointer_x
+        };
+    }
+    if !inner.y_track.dragging && !inner.x_track.dragging {
+        return;
+    }
     let gap = inner.corner_gap;
     if inner.y_track.dragging {
         let dy = pointer_y - inner.y_track.drag_start_pos;
@@ -1553,7 +1669,7 @@ fn handle_drag_move(handle: &ScrollAreaHandle, event: &gpui::MouseMoveEvent, win
 
 fn handle_drag_end(handle: &ScrollAreaHandle, window: &mut Window) {
     let mut inner = handle.inner.borrow_mut();
-    let mut changed = false;
+    let mut changed = inner.page_hold.cancel();
     if inner.y_track.dragging {
         inner.y_track.dragging = false;
         inner.state.visibility_mut().set_dragging(false);
@@ -1619,9 +1735,11 @@ fn build_horizontal_track(
         .bg(track_color)
         .on_hover(move |is_hovered, window, _cx| {
             let mut inner = hover_handle.inner.borrow_mut();
+            let was_animating =
+                inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
             inner.x_track.hovered = *is_hovered;
             inner.state_x.visibility_mut().set_hovered(*is_hovered);
-            inner.last_tick = Some(Instant::now());
+            wake_frame_clock(&mut inner.last_tick, was_animating);
             window.refresh();
         })
         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
@@ -1644,6 +1762,7 @@ fn build_horizontal_track(
             );
             let on_thumb =
                 local_x >= geom.thumb_start && local_x <= geom.thumb_start + geom.thumb_length;
+            let mut start_page_hold = None;
             if !on_thumb {
                 let target = compute_track_click_target(
                     local_x,
@@ -1653,8 +1772,21 @@ fn build_horizontal_track(
                     track_click,
                 );
                 if track_click == TrackClickBehavior::Page {
+                    let was_animating =
+                        inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
                     inner.state_x.scroll_to(target);
+                    wake_frame_clock(&mut inner.last_tick, was_animating);
+                    let dir = if local_x < geom.thumb_start {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let generation = inner
+                        .page_hold
+                        .start(false, f32::from(event.position.x), dir);
+                    start_page_hold = Some(generation);
                 } else {
+                    inner.page_hold.cancel();
                     inner.state_x.jump_to(target);
                     let x = inner.state_x.offset();
                     let y = inner.state.offset();
@@ -1662,12 +1794,20 @@ fn build_horizontal_track(
                 }
             }
             if on_thumb || track_click == TrackClickBehavior::Jump {
+                inner.page_hold.cancel();
                 inner.x_track.dragging = true;
                 inner.x_track.drag_start_pos = f32::from(event.position.x);
                 inner.x_track.drag_start_offset = inner.state_x.offset();
                 inner.state_x.visibility_mut().set_dragging(true);
+                inner.last_tick = Some(Instant::now());
             }
-            inner.last_tick = Some(Instant::now());
+            drop(inner);
+            if let Some(generation) = start_page_hold {
+                let repeat_handle = down_handle.clone();
+                spawn_page_hold_repeat(window, cx, move |window| {
+                    step_area_page_hold(&repeat_handle, generation, window)
+                });
+            }
             window.refresh();
         })
         .child(render_thumb_element(
@@ -1769,9 +1909,11 @@ fn build_scrollbar_track(
         .bg(track_color)
         .on_hover(move |is_hovered, window, _cx| {
             let mut inner = hover_handle.inner.borrow_mut();
+            let was_animating =
+                inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
             inner.y_track.hovered = *is_hovered;
             inner.state.visibility_mut().set_hovered(*is_hovered);
-            inner.last_tick = Some(Instant::now());
+            wake_frame_clock(&mut inner.last_tick, was_animating);
             window.refresh();
         })
         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
@@ -1796,6 +1938,7 @@ fn build_scrollbar_track(
             let on_thumb =
                 local_y >= geom.thumb_start && local_y <= geom.thumb_start + geom.thumb_length;
 
+            let mut start_page_hold = None;
             if !on_thumb {
                 let target = compute_track_click_target(
                     local_y,
@@ -1805,8 +1948,21 @@ fn build_scrollbar_track(
                     track_click,
                 );
                 if track_click == TrackClickBehavior::Page {
+                    let was_animating =
+                        inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
                     inner.state.scroll_to(target);
+                    wake_frame_clock(&mut inner.last_tick, was_animating);
+                    let dir = if local_y < geom.thumb_start {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let generation = inner
+                        .page_hold
+                        .start(true, f32::from(event.position.y), dir);
+                    start_page_hold = Some(generation);
                 } else {
+                    inner.page_hold.cancel();
                     inner.state.jump_to(target);
                     let x = inner.state_x.offset();
                     let y = inner.state.offset();
@@ -1815,12 +1971,20 @@ fn build_scrollbar_track(
             }
 
             if on_thumb || track_click == TrackClickBehavior::Jump {
+                inner.page_hold.cancel();
                 inner.y_track.dragging = true;
                 inner.y_track.drag_start_pos = f32::from(event.position.y);
                 inner.y_track.drag_start_offset = inner.state.offset();
                 inner.state.visibility_mut().set_dragging(true);
+                inner.last_tick = Some(Instant::now());
             }
-            inner.last_tick = Some(Instant::now());
+            drop(inner);
+            if let Some(generation) = start_page_hold {
+                let repeat_handle = down_handle.clone();
+                spawn_page_hold_repeat(window, cx, move |window| {
+                    step_area_page_hold(&repeat_handle, generation, window)
+                });
+            }
             window.refresh();
         })
         .child(render_thumb_element(
@@ -1838,6 +2002,72 @@ fn build_scrollbar_track(
             thumb_color,
             thumb_renderer,
         ))
+}
+
+fn step_area_page_hold(handle: &ScrollAreaHandle, generation: u64, window: &mut Window) -> bool {
+    let mut inner = handle.inner.borrow_mut();
+    if !inner.page_hold.active || inner.page_hold.generation != generation {
+        return false;
+    }
+    let bounds = inner.gpui_handle.bounds();
+    let gap = inner.corner_gap;
+    let pointer = inner.page_hold.pointer_pos;
+    let dir = inner.page_hold.direction;
+    let was_animating = inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
+
+    if inner.page_hold.is_vertical {
+        let local_y = pointer - f32::from(bounds.origin.y);
+        let target_offset = inner.state.target();
+        let style = inner.state.scrollbar_style();
+        let geom =
+            geometry_with_corner_gap(inner.state.scrollbar_geometry(), target_offset, gap, &style);
+        if !page_hold_should_continue(local_y, geom, dir) {
+            inner.page_hold.active = false;
+            return false;
+        }
+        let next = compute_track_click_target(
+            local_y,
+            target_offset,
+            f32::from(bounds.size.height),
+            geom,
+            TrackClickBehavior::Page,
+        );
+        if (next - target_offset).abs() <= f32::EPSILON {
+            inner.page_hold.active = false;
+            return false;
+        }
+        inner.state.scroll_to(next);
+    } else {
+        let local_x = pointer - f32::from(bounds.origin.x);
+        let target_offset = inner.state_x.target();
+        let style = inner.state_x.scrollbar_style();
+        let geom = geometry_with_corner_gap(
+            inner.state_x.scrollbar_geometry(),
+            target_offset,
+            gap,
+            &style,
+        );
+        if !page_hold_should_continue(local_x, geom, dir) {
+            inner.page_hold.active = false;
+            return false;
+        }
+        let next = compute_track_click_target(
+            local_x,
+            target_offset,
+            f32::from(bounds.size.width),
+            geom,
+            TrackClickBehavior::Page,
+        );
+        if (next - target_offset).abs() <= f32::EPSILON {
+            inner.page_hold.active = false;
+            return false;
+        }
+        inner.state_x.scroll_to(next);
+    }
+
+    wake_frame_clock(&mut inner.last_tick, was_animating);
+    window.refresh();
+    true
 }
 
 #[cfg(test)]
@@ -1883,5 +2113,42 @@ mod tests {
         while handle.inner.borrow_mut().state_x.tick(1.0 / 120.0) {}
         assert!(handle.is_at_left());
         assert!(handle.offset_x().abs() < 1e-2);
+    }
+
+    #[test]
+    fn page_hold_stops_once_thumb_reaches_pointer_without_overshoot() {
+        let style = ScrollbarStyle::default();
+        let geom = ScrollbarGeometry::compute(0.0, 400.0, 2_000.0, &style);
+        // Pointer below thumb: should continue paging downward.
+        assert!(page_hold_should_continue(
+            geom.thumb_start + geom.thumb_length + 40.0,
+            geom,
+            1.0
+        ));
+        // Pointer now covered by thumb (or above it): must stop to avoid oscillation.
+        assert!(!page_hold_should_continue(
+            geom.thumb_start + geom.thumb_length * 0.5,
+            geom,
+            1.0
+        ));
+        assert!(!page_hold_should_continue(
+            geom.thumb_start - 10.0,
+            geom,
+            1.0
+        ));
+
+        let geom_mid = ScrollbarGeometry::compute(1_000.0, 400.0, 2_000.0, &style);
+        // Pointer above thumb: should continue paging upward.
+        assert!(page_hold_should_continue(
+            geom_mid.thumb_start - 20.0,
+            geom_mid,
+            -1.0
+        ));
+        // Pointer reached or passed by thumb: must stop.
+        assert!(!page_hold_should_continue(
+            geom_mid.thumb_start + 5.0,
+            geom_mid,
+            -1.0
+        ));
     }
 }

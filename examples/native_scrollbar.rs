@@ -16,8 +16,8 @@ use common::{
 };
 use gpui::{
     App, AppContext, Application, Context, InteractiveElement, IntoElement, ParentElement, Render,
-    ScrollHandle, StatefulInteractiveElement, Styled, UniformListScrollHandle, Window,
-    WindowOptions, div, hsla, px, uniform_list,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, UniformListScrollHandle,
+    Window, WindowOptions, div, hsla, px, uniform_list,
 };
 use gpui_scroll::{
     ScrollAreaHandle, ScrollAxis, ScrollableExt, ScrollbarLayout, ScrollbarTheme,
@@ -28,6 +28,7 @@ struct NativeScrollbarDemo {
     div_handle: ScrollHandle,
     uniform_handle: UniformListScrollHandle,
     grid_handle: ScrollAreaHandle,
+    grid_labels: Vec<Vec<SharedString>>,
     layout: ScrollbarLayout,
     track_click: TrackClickBehavior,
     auto_hide: bool,
@@ -35,10 +36,18 @@ struct NativeScrollbarDemo {
 
 impl NativeScrollbarDemo {
     fn new() -> Self {
+        let grid_labels = (0..20)
+            .map(|r| {
+                (0..8)
+                    .map(|c| SharedString::from(format!("R{:02} · C{:02}", r + 1, c + 1)))
+                    .collect()
+            })
+            .collect();
         Self {
             div_handle: ScrollHandle::new(),
             uniform_handle: UniformListScrollHandle::new(),
             grid_handle: ScrollAreaHandle::new(),
+            grid_labels,
             layout: ScrollbarLayout::Overlay,
             track_click: TrackClickBehavior::Jump,
             auto_hide: false,
@@ -242,12 +251,12 @@ impl NativeScrollbarDemo {
     }
 
     fn render_2d_panel(&self) -> impl IntoElement {
-        let grid_rows = (0..32).map(|r| {
+        let grid_rows = self.grid_labels.iter().enumerate().map(|(r, row)| {
             div()
                 .flex()
                 .flex_row()
                 .gap_2()
-                .children((0..10).map(move |c| {
+                .children(row.iter().enumerate().map(move |(c, label)| {
                     div()
                         .w(px(110.0))
                         .h(px(44.0))
@@ -265,7 +274,7 @@ impl NativeScrollbarDemo {
                         .border_color(border_subtle())
                         .text_xs()
                         .text_color(text_secondary())
-                        .child(format!("R{:02} · C{:02}", r + 1, c + 1))
+                        .child(label.clone())
                 }))
         });
 

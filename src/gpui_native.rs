@@ -16,9 +16,10 @@ use gpui::{
 };
 
 use crate::gpui_ext::{
-    ScrollAreaHandle, ScrollAxis, ScrollbarLayout, ScrollbarTheme, ThumbRenderState, ThumbRenderer,
-    TrackClickBehavior, build_window_drag_capture, compute_track_click_target,
-    geometry_with_corner_gap, render_thumb_element, schedule_auto_hide_timer, step_hover,
+    PageHoldState, ScrollAreaHandle, ScrollAxis, ScrollbarLayout, ScrollbarTheme, ThumbRenderState,
+    ThumbRenderer, TrackClickBehavior, build_window_drag_capture, compute_track_click_target,
+    geometry_with_corner_gap, page_hold_should_continue, render_thumb_element,
+    schedule_auto_hide_timer, spawn_page_hold_repeat, step_hover,
 };
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle, ScrollbarVisibility};
 
@@ -127,6 +128,7 @@ struct NativeScrollbarInner {
     corner_gap: f32,
     last_tick: Option<Instant>,
     fade_timer_active: Rc<Cell<bool>>,
+    page_hold: PageHoldState,
 }
 
 #[derive(Clone, Default)]
@@ -145,6 +147,7 @@ impl NativeScrollbarState {
                 corner_gap: 0.0,
                 last_tick: None,
                 fade_timer_active: Rc::new(Cell::new(false)),
+                page_hold: PageHoldState::default(),
             })),
         }
     }
@@ -269,6 +272,7 @@ impl NativeScrollbarState {
                 opacity: inner.x.visibility.opacity(),
                 track: inner.x,
             },
+            page_holding: inner.page_hold.active,
         }
     }
 }
@@ -284,6 +288,7 @@ struct NativeAxisSnap {
 struct NativeSnapshot {
     y: NativeAxisSnap,
     x: NativeAxisSnap,
+    page_holding: bool,
 }
 
 /// Interactive scrollbar wrapper returned by [`ScrollableExt::with_scrollbar`],
@@ -460,7 +465,7 @@ impl RenderOnce for ScrollbarWrapper {
             })
             .child(content_box);
 
-        if snap.y.track.dragging || snap.x.track.dragging {
+        if snap.y.track.dragging || snap.x.track.dragging || snap.page_holding {
             wrapper = wrapper.child(build_window_drag_capture(
                 move |event, window| {
                     handle_native_drag_move(&move_state, &move_handle, event, window);
@@ -506,24 +511,39 @@ fn handle_native_drag_move(
 ) {
     let mut inner = state.inner.borrow_mut();
     // O(1) fast exit on every non-dragging mouse move: avoids 3 GPUI ScrollHandle RefCell borrows.
-    if !inner.y.dragging && !inner.x.dragging {
+    if !inner.y.dragging && !inner.x.dragging && !inner.page_hold.active {
         return;
     }
     if event.pressed_button != Some(MouseButton::Left) {
+        let mut changed = inner.page_hold.cancel();
         if inner.y.dragging {
             inner.y.dragging = false;
             inner.y.visibility.set_dragging(false);
+            changed = true;
         }
         if inner.x.dragging {
             inner.x.dragging = false;
             inner.x.visibility.set_dragging(false);
+            changed = true;
         }
-        inner.last_tick = Some(Instant::now());
-        window.refresh();
+        if changed {
+            inner.last_tick = Some(Instant::now());
+            window.refresh();
+        }
         return;
     }
     let pointer_x = f32::from(event.position.x);
     let pointer_y = f32::from(event.position.y);
+    if inner.page_hold.active {
+        inner.page_hold.pointer_pos = if inner.page_hold.is_vertical {
+            pointer_y
+        } else {
+            pointer_x
+        };
+    }
+    if !inner.y.dragging && !inner.x.dragging {
+        return;
+    }
 
     let bounds = gpui_handle.bounds();
     let max_off = gpui_handle.max_offset();
@@ -556,7 +576,7 @@ fn handle_native_drag_move(
 
 fn handle_native_drag_end(state: &NativeScrollbarState, window: &mut Window) {
     let mut inner = state.inner.borrow_mut();
-    let mut changed = false;
+    let mut changed = inner.page_hold.cancel();
     if inner.y.dragging {
         inner.y.dragging = false;
         inner.y.visibility.set_dragging(false);
@@ -571,6 +591,66 @@ fn handle_native_drag_end(state: &NativeScrollbarState, window: &mut Window) {
         inner.last_tick = Some(Instant::now());
         window.refresh();
     }
+}
+
+fn step_native_page_hold(
+    state: &NativeScrollbarState,
+    gpui_handle: &ScrollHandle,
+    generation: u64,
+    window: &mut Window,
+) -> bool {
+    let mut inner = state.inner.borrow_mut();
+    if !inner.page_hold.active || inner.page_hold.generation != generation {
+        return false;
+    }
+    let bounds = gpui_handle.bounds();
+    let max_off = gpui_handle.max_offset();
+    let cur_off = gpui_handle.offset();
+    let mut cur_x = (-f32::from(cur_off.x)).max(0.0);
+    let mut cur_y = (-f32::from(cur_off.y)).max(0.0);
+    let pointer = inner.page_hold.pointer_pos;
+    let dir = inner.page_hold.direction;
+
+    if inner.page_hold.is_vertical {
+        let vh = (f32::from(bounds.size.height) - inner.corner_gap).max(0.0);
+        let max_y = f32::from(max_off.height).max(0.0);
+        let geom = ScrollbarGeometry::compute(cur_y, vh, vh + max_y, &inner.style);
+        let local_y = pointer - f32::from(bounds.origin.y);
+        if !page_hold_should_continue(local_y, geom, dir) {
+            inner.page_hold.active = false;
+            return false;
+        }
+        let next = compute_track_click_target(local_y, cur_y, vh, geom, TrackClickBehavior::Page);
+        if (next - cur_y).abs() <= f32::EPSILON {
+            inner.page_hold.active = false;
+            return false;
+        }
+        cur_y = next;
+        inner.y.last_offset = cur_y;
+        inner.y.visibility.on_scroll_activity();
+    } else {
+        let vw = (f32::from(bounds.size.width) - inner.corner_gap).max(0.0);
+        let max_x = f32::from(max_off.width).max(0.0);
+        let geom = ScrollbarGeometry::compute(cur_x, vw, vw + max_x, &inner.style);
+        let local_x = pointer - f32::from(bounds.origin.x);
+        if !page_hold_should_continue(local_x, geom, dir) {
+            inner.page_hold.active = false;
+            return false;
+        }
+        let next = compute_track_click_target(local_x, cur_x, vw, geom, TrackClickBehavior::Page);
+        if (next - cur_x).abs() <= f32::EPSILON {
+            inner.page_hold.active = false;
+            return false;
+        }
+        cur_x = next;
+        inner.x.last_offset = cur_x;
+        inner.x.visibility.on_scroll_activity();
+    }
+
+    gpui_handle.set_offset(point(px(-cur_x), px(-cur_y)));
+    inner.last_tick = Some(Instant::now());
+    window.refresh();
+    true
 }
 
 fn resolve_track_colors(snap: NativeAxisSnap, theme: ScrollbarTheme) -> (f32, Hsla, Hsla) {
@@ -657,18 +737,41 @@ fn build_native_track_y(
             let on_thumb =
                 local_y >= geom.thumb_start && local_y <= geom.thumb_start + geom.thumb_length;
 
+            let mut start_page_hold = None;
             if !on_thumb {
                 cur_y = compute_track_click_target(local_y, cur_y, vh, geom, track_click);
                 down_handle.set_offset(point(px(-cur_x), px(-cur_y)));
                 inner.y.last_offset = cur_y;
+                if track_click == TrackClickBehavior::Page {
+                    let dir = if local_y < geom.thumb_start {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let generation = inner
+                        .page_hold
+                        .start(true, f32::from(event.position.y), dir);
+                    start_page_hold = Some(generation);
+                } else {
+                    inner.page_hold.cancel();
+                }
             }
             if on_thumb || track_click == TrackClickBehavior::Jump {
+                inner.page_hold.cancel();
                 inner.y.dragging = true;
                 inner.y.drag_start_pos = f32::from(event.position.y);
                 inner.y.drag_start_offset = cur_y;
                 inner.y.visibility.set_dragging(true);
             }
             inner.last_tick = Some(Instant::now());
+            drop(inner);
+            if let Some(generation) = start_page_hold {
+                let repeat_state = down_state.clone();
+                let repeat_handle = down_handle.clone();
+                spawn_page_hold_repeat(window, cx, move |window| {
+                    step_native_page_hold(&repeat_state, &repeat_handle, generation, window)
+                });
+            }
             window.refresh();
         })
         .child(render_thumb_element(
@@ -747,18 +850,41 @@ fn build_native_track_x(
             let on_thumb =
                 local_x >= geom.thumb_start && local_x <= geom.thumb_start + geom.thumb_length;
 
+            let mut start_page_hold = None;
             if !on_thumb {
                 cur_x = compute_track_click_target(local_x, cur_x, vw, geom, track_click);
                 down_handle.set_offset(point(px(-cur_x), px(-cur_y)));
                 inner.x.last_offset = cur_x;
+                if track_click == TrackClickBehavior::Page {
+                    let dir = if local_x < geom.thumb_start {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let generation = inner
+                        .page_hold
+                        .start(false, f32::from(event.position.x), dir);
+                    start_page_hold = Some(generation);
+                } else {
+                    inner.page_hold.cancel();
+                }
             }
             if on_thumb || track_click == TrackClickBehavior::Jump {
+                inner.page_hold.cancel();
                 inner.x.dragging = true;
                 inner.x.drag_start_pos = f32::from(event.position.x);
                 inner.x.drag_start_offset = cur_x;
                 inner.x.visibility.set_dragging(true);
             }
             inner.last_tick = Some(Instant::now());
+            drop(inner);
+            if let Some(generation) = start_page_hold {
+                let repeat_state = down_state.clone();
+                let repeat_handle = down_handle.clone();
+                spawn_page_hold_repeat(window, cx, move |window| {
+                    step_native_page_hold(&repeat_state, &repeat_handle, generation, window)
+                });
+            }
             window.refresh();
         })
         .child(render_thumb_element(

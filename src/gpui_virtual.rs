@@ -14,10 +14,11 @@ use gpui::{
 };
 
 use crate::gpui_ext::{
-    ScrollbarLayout, ScrollbarTheme, ThumbRenderState, ThumbRenderer, TrackClickBehavior,
-    build_edge_shadow, build_window_drag_capture, compute_track_click_target,
+    PageHoldState, ScrollbarLayout, ScrollbarTheme, ThumbRenderState, ThumbRenderer,
+    TrackClickBehavior, build_edge_shadow, build_window_drag_capture, compute_track_click_target,
     from_gpui_scroll_delta_y, latch_note_pointer_move, latch_should_handle, next_latch_id,
-    render_thumb_element, schedule_auto_hide_timer, wheel_delta_is_nonzero,
+    page_hold_should_continue, render_thumb_element, schedule_auto_hide_timer,
+    spawn_page_hold_repeat, wake_frame_clock, wheel_delta_is_nonzero,
 };
 use crate::physics::{SmoothScrollConfig, WheelDelta};
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle};
@@ -80,6 +81,7 @@ struct VirtualListInner {
     last_tick: Option<Instant>,
     latch_id: u64,
     fade_timer_active: Rc<Cell<bool>>,
+    page_hold: PageHoldState,
 }
 
 /// Cloneable controller for a GPUI [`VirtualList`].
@@ -116,6 +118,7 @@ impl VirtualListHandle {
                 last_tick: None,
                 latch_id: next_latch_id(),
                 fade_timer_active: Rc::new(Cell::new(false)),
+                page_hold: PageHoldState::default(),
             })),
         }
     }
@@ -474,11 +477,13 @@ impl VirtualListHandle {
             hover_progress: inner.hover_progress,
             hovered: inner.hovered,
             dragging: inner.dragging,
+            page_holding: inner.page_hold.active,
             item_offsets,
         }
     }
 }
 
+#[allow(clippy::struct_excessive_bools)]
 struct VirtualSnapshot {
     offset: f32,
     viewport_h: f32,
@@ -489,6 +494,7 @@ struct VirtualSnapshot {
     hover_progress: f32,
     hovered: bool,
     dragging: bool,
+    page_holding: bool,
     item_offsets: Vec<(usize, f32)>,
 }
 
@@ -895,7 +901,7 @@ impl RenderOnce for VirtualList {
                 );
             });
         }
-        if snap.dragging {
+        if snap.dragging || snap.page_holding {
             wrapper = wrapper.child(build_window_drag_capture(
                 move |event, window| handle_vdrag_move(&move_handle, event, window),
                 move |window| handle_vdrag_end(&up_handle, window),
@@ -1002,14 +1008,17 @@ fn handle_virtual_wheel(
         return false;
     }
     let mut inner = handle.inner.borrow_mut();
+    let was_animating = inner.state.is_scroll_animating();
+    let prev_target = inner.state.target();
     inner.pending_target = None;
     let leftover = inner.state.on_wheel(delta);
     if !smooth {
         inner.state.settle_scroll();
     }
-    let consumed = leftover.abs() < f32::EPSILON;
+    let moved = (inner.state.target() - prev_target).abs() > f32::EPSILON;
+    let consumed = moved || leftover.abs() < f32::EPSILON;
     if consumed {
-        inner.last_tick = Some(Instant::now());
+        wake_frame_clock(&mut inner.last_tick, was_animating);
         window.refresh();
     }
     consumed
@@ -1094,6 +1103,7 @@ fn handle_virtual_key(
         return false;
     }
     let mut inner = handle.inner.borrow_mut();
+    let was_animating = inner.state.is_scroll_animating();
     inner.pending_target = None;
     let vh = inner
         .viewport_bounds
@@ -1162,7 +1172,7 @@ fn handle_virtual_key(
         }
         _ => return false,
     }
-    inner.last_tick = Some(Instant::now());
+    wake_frame_clock(&mut inner.last_tick, was_animating);
     window.refresh();
     true
 }
@@ -1272,17 +1282,29 @@ fn handle_vdrag_move(
     window: &mut Window,
 ) {
     let mut inner = handle.inner.borrow_mut();
-    if !inner.dragging {
+    if !inner.dragging && !inner.page_hold.active {
         return;
     }
     if event.pressed_button != Some(MouseButton::Left) {
-        inner.dragging = false;
-        inner.state.visibility_mut().set_dragging(false);
-        inner.last_tick = Some(Instant::now());
-        window.refresh();
+        let mut changed = inner.page_hold.cancel();
+        if inner.dragging {
+            inner.dragging = false;
+            inner.state.visibility_mut().set_dragging(false);
+            changed = true;
+        }
+        if changed {
+            inner.last_tick = Some(Instant::now());
+            window.refresh();
+        }
         return;
     }
     let pointer_y = f32::from(event.position.y);
+    if inner.page_hold.active {
+        inner.page_hold.pointer_pos = pointer_y;
+    }
+    if !inner.dragging {
+        return;
+    }
     let dy = pointer_y - inner.drag_start_y;
     let geom = inner.state.scrollbar_geometry();
     let scroll_delta = geom.scroll_delta_for_drag(dy);
@@ -1293,15 +1315,55 @@ fn handle_vdrag_move(
 
 fn handle_vdrag_end(handle: &VirtualListHandle, window: &mut Window) {
     let mut inner = handle.inner.borrow_mut();
+    let mut changed = inner.page_hold.cancel();
     if inner.dragging {
         inner.dragging = false;
         inner.state.visibility_mut().set_dragging(false);
+        changed = true;
+    }
+    if changed {
         inner.last_tick = Some(Instant::now());
         window.refresh();
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+fn step_virtual_page_hold(
+    handle: &VirtualListHandle,
+    generation: u64,
+    window: &mut Window,
+) -> bool {
+    let mut inner = handle.inner.borrow_mut();
+    if !inner.page_hold.active || inner.page_hold.generation != generation {
+        return false;
+    }
+    let origin_y = inner.viewport_bounds.map_or(0.0, |b| f32::from(b.origin.y));
+    let vh = inner
+        .viewport_bounds
+        .map_or(400.0, |b| f32::from(b.size.height));
+    let local_y = inner.page_hold.pointer_pos - origin_y;
+    let target_offset = inner.state.target();
+    let style = inner.state.scrollbar_style();
+    let max_offset = inner.state.scrollbar_geometry().max_offset;
+    let geom = ScrollbarGeometry::compute(target_offset, vh, vh + max_offset, &style);
+    if !page_hold_should_continue(local_y, geom, inner.page_hold.direction) {
+        inner.page_hold.active = false;
+        return false;
+    }
+    let next =
+        compute_track_click_target(local_y, target_offset, vh, geom, TrackClickBehavior::Page);
+    if (next - target_offset).abs() <= f32::EPSILON {
+        inner.page_hold.active = false;
+        return false;
+    }
+    let was_animating = inner.state.is_scroll_animating();
+    inner.pending_target = None;
+    inner.state.scroll_to(next);
+    wake_frame_clock(&mut inner.last_tick, was_animating);
+    window.refresh();
+    true
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn build_virtual_scrollbar(
     track_id: (ElementId, &'static str),
     handle: &VirtualListHandle,
@@ -1353,9 +1415,10 @@ fn build_virtual_scrollbar(
         .bg(track_color)
         .on_hover(move |is_hovered, window, _cx| {
             let mut inner = hover_handle.inner.borrow_mut();
+            let was_animating = inner.state.is_scroll_animating();
             inner.hovered = *is_hovered;
             inner.state.visibility_mut().set_hovered(*is_hovered);
-            inner.last_tick = Some(Instant::now());
+            wake_frame_clock(&mut inner.last_tick, was_animating);
             window.refresh();
         })
         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
@@ -1374,6 +1437,7 @@ fn build_virtual_scrollbar(
             let on_thumb =
                 local_y >= geom.thumb_start && local_y <= geom.thumb_start + geom.thumb_length;
 
+            let mut start_page_hold = None;
             if !on_thumb {
                 let vh = inner
                     .viewport_bounds
@@ -1386,19 +1450,39 @@ fn build_virtual_scrollbar(
                     track_click,
                 );
                 if track_click == TrackClickBehavior::Page {
+                    let was_animating = inner.state.is_scroll_animating();
                     inner.state.scroll_to(target);
+                    wake_frame_clock(&mut inner.last_tick, was_animating);
+                    let dir = if local_y < geom.thumb_start {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let generation = inner
+                        .page_hold
+                        .start(true, f32::from(event.position.y), dir);
+                    start_page_hold = Some(generation);
                 } else {
+                    inner.page_hold.cancel();
                     inner.state.jump_to(target);
                 }
             }
 
             if on_thumb || track_click == TrackClickBehavior::Jump {
+                inner.page_hold.cancel();
                 inner.dragging = true;
                 inner.drag_start_y = f32::from(event.position.y);
                 inner.drag_start_offset = inner.state.offset();
                 inner.state.visibility_mut().set_dragging(true);
+                inner.last_tick = Some(Instant::now());
             }
-            inner.last_tick = Some(Instant::now());
+            drop(inner);
+            if let Some(generation) = start_page_hold {
+                let repeat_handle = down_handle.clone();
+                spawn_page_hold_repeat(window, cx, move |window| {
+                    step_virtual_page_hold(&repeat_handle, generation, window)
+                });
+            }
             window.refresh();
         })
         .children(marker_elements)

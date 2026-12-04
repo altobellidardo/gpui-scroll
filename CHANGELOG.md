@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gpui_ext` / `gpui_virtual` / `gpui_native`: Window-level pointer capture while dragging a scrollbar thumb so drags stay smooth even when the cursor leaves narrow sidebars.
 - `gpui_ext` / `gpui_virtual` / `gpui_native`: Custom scrollbar thumb renderer (`.render_thumb(|state: ThumbRenderState| ...)`) for custom gradients, grips, or design-system thumbs.
 - `gpui_ext` / `gpui_virtual`: Wired Safari/macOS-style gesture scroll latching via `.latching(true)` and `.latching_timeout_ms(...)` with automatic release on intentional pointer movement.
-- `scrollbar` / `state`: `ScrollbarVisibility::pending_fade_delay_ms`, `ScrollState::pending_fade_delay_ms`, and `ScrollState::tick_with_visibility_dt` for zero-frame idle auto-hide scheduling.
+- `gpui_ext` / `gpui_virtual` / `gpui_native`: Hold-to-repeat paging on empty scrollbar tracks in `TrackClickBehavior::Page` mode (380 ms initial delay, 90 ms repeat interval, stops cleanly once the thumb reaches the pointer or on window-level mouse-up).
+- `scrollbar` / `state`: `ScrollbarVisibility::pending_fade_delay_ms`, `ScrollState::pending_fade_delay_ms`, `ScrollState::target`, and `ScrollState::tick_with_visibility_dt` for zero-frame idle auto-hide scheduling.
 
 ### Changed
 - `virtual_list`: Optimized `VirtualMetrics::resize` from `O(n)` full Fenwick rebuild to `O(1)` amortized per appended item and `O(log n)` on shrink — streaming appends on 1M-row lists now take nanoseconds instead of milliseconds.
@@ -28,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `virtual_list`: Fixed `snap_offset` missing closer `ix - 1` snap targets on variable-height lists, and guarded `visible_range` and `offset_for_index` against `NaN` viewport/offset inputs.
 - `physics`: Guarded `ScrollPhysics::scroll_to_f64` and `step` against non-finite `SmoothScrollConfig` fields to prevent `NaN` poisoning or infinite tween loops.
 - `gpui_ext` / `gpui_virtual` / `gpui_native`: Added same-frame `on_mouse_up` fallback alongside window-level drag capture so fast (<8ms) clicks on a scrollbar thumb release immediately.
+- `gpui_ext` / `gpui_virtual`: Fixed frame-clock resets during continuous wheel/keyboard scrolling (`wake_frame_clock`) and partial boundary consumption so GPUI's native scroll listener never fights `ScrollArea` near edges.
 - `state` / `gpui_ext`: Added `ScrollLatching::set_timeout_ms` and wired custom `.latching_timeout_ms(...)` values into the global latch controller.
 
 ## [0.5.2] - 2026-12-03
