@@ -18,7 +18,7 @@
 
 ---
 
-> **Status:** `v0.5.0` is live! Includes one-line **`ScrollableExt`** (`.with_scrollbar(&handle)` directly on native `gpui::ScrollHandle` and `UniformListScrollHandle`), **`ScrollbarLayout::Overlay | Reserved`**, **`TrackClickBehavior::Jump | Page`**, 2D corner gap, Tailwind-style shortcuts, **`ScrollArea`**, **`VirtualList`** (100k–1M+ variable-height rows in ~130 ns/frame), and **`timeline`** (Scroll-Driven Animations). See [Roadmap](ROADMAP.md) for `v1.0`.
+> **Status:** `v0.5.2` is live! Includes one-line **`ScrollableExt`** (`.with_scrollbar(&handle)` directly on native `gpui::ScrollHandle` and `UniformListScrollHandle`), **`ScrollbarLayout::Overlay | Reserved`**, **`TrackClickBehavior::Jump | Page`**, `f64` physics precision (>50M px), `prepend_items` with scroll anchoring, horizontal `ScrollAreaHandle` parity, **`VirtualList`** (100k–1M+ variable-height rows in ~130 ns/frame), and **`timeline`** (Scroll-Driven Animations). Try the [live WASM demos](https://gpui-scroll.altobellidardo.workers.dev) or see the [Roadmap](ROADMAP.md) for `v1.0`.
 
 ## Why `gpui-scroll`?
 
@@ -117,7 +117,7 @@ npx skills add altobellidardo/gpui-scroll
 
 ```toml
 [dependencies]
-gpui-scroll = { version = "0.3", default-features = false }
+gpui-scroll = { version = "0.5", default-features = false }
 ```
 
 ### Example: 50,000 Variable-Height Items with `StickToBottom`

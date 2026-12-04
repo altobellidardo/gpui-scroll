@@ -4,7 +4,7 @@ import '../styles/global.css';
 interface Props {
   title: string;
   description?: string;
-  active?: 'home' | 'examples' | 'benchmarks';
+  active?: 'home' | 'examples' | 'benchmarks' | 'guide';
 }
 
 const {
@@ -12,6 +12,10 @@ const {
   description = 'Smooth 120fps scrolling, overlay & reserved-space scrollbars, O(log n) 1M-row virtualization, and scroll-driven animations for GPUI.',
   active = 'home',
 } = Astro.props;
+
+const siteOrigin = Astro.site ?? new URL('https://gpui-scroll.altobellidardo.workers.dev');
+const canonicalUrl = new URL(Astro.url.pathname, siteOrigin).toString();
+const ogImageUrl = new URL('/og-image.png', siteOrigin).toString();
 ---
 
 <!doctype html>
@@ -19,7 +23,9 @@ const {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0C0C0B" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href={canonicalUrl} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -28,6 +34,20 @@ const {
     />
     <title>{title}</title>
     <meta name="description" content={description} />
+
+    <!-- Open Graph / Twitter Card -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="gpui-scroll" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:image" content={ogImageUrl} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImageUrl} />
   </head>
   <body class="bg-ground text-ink antialiased">
     <!-- Top scroll-driven reading progress hairline -->
@@ -84,6 +104,17 @@ const {
             ]}
           >
             Benchmarks
+          </a>
+          <a
+            href="/guide"
+            class:list={[
+              'rounded-full px-3.5 py-1.5 transition-colors',
+              active === 'guide'
+                ? 'bg-surface text-ink ring-1 ring-[var(--border-strong)]'
+                : 'text-ink-secondary hover:text-ink',
+            ]}
+          >
+            Guide
           </a>
           <a
             href="https://docs.rs/gpui-scroll"

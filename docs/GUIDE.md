@@ -1,6 +1,6 @@
 # `gpui-scroll` Usage Guide
 
-Practical recipes for smooth scrolling, customizable overlay scrollbars, and 100k+ variable-height virtualization in GPUI.
+Practical recipes for smooth scrolling, customizable overlay/reserved scrollbars, and 1M+ variable-height virtualization in GPUI (`v0.5.2`). Try the [interactive WASM demos](https://gpui-scroll.altobellidardo.workers.dev).
 
 ---
 
@@ -8,9 +8,10 @@ Practical recipes for smooth scrolling, customizable overlay scrollbars, and 100
 
 | Need | Use | Why |
 | :--- | :--- | :--- |
-| Settings page, form, sidebar, document (< ~200 elements) | `ScrollArea` | Renders all children normally, clips on GPU, adds smooth wheel physics + overlay scrollbar. |
-| Chat, log viewer, feed, table (200 – 1,000,000+ rows) | `VirtualList` | Renders only visible rows + `overscan`, auto-measures variable heights in `O(log n)` Fenwick tree. |
-| Headless tests, custom renderer, or WebAssembly | Core (`default-features = false`) | Zero dependencies: `ScrollPhysics`, `ScrollbarGeometry`, `VirtualMetrics`, `ScrollState`. |
+| Existing `div().overflow_y_scroll()` or `uniform_list` | `ScrollableExt` (`.with_scrollbar()`) | Attaches drag/click/hover/auto-hide/Reserved scrollbars to native `ScrollHandle` & `UniformListScrollHandle` with zero extra view state. |
+| Settings page, form, sidebar, 2D canvas (< ~200 elements) | `ScrollArea` | Renders all children normally, clips on GPU, adds `f64` smooth wheel physics, edge shadows, and 1D/2D scrollbars. |
+| Chat, log viewer, feed, table (200 – 1,000,000+ rows) | `VirtualList` | Renders only visible rows + `overscan`, auto-measures variable heights in an `O(log n)` Fenwick tree, supports sticky headers, snap, and `prepend_items`. |
+| Headless tests, custom renderer, or WebAssembly | Core (`default-features = false`) | Zero dependencies, `#![forbid(unsafe_code)]`: `ScrollPhysics`, `ScrollbarGeometry`, `VirtualMetrics`, `ScrollState`, `timeline`. |
 
 ---
 
@@ -49,7 +50,7 @@ impl Render for MyView {
 }
 ```
 
-> **Tip:** `ScrollArea` automatically applies `.relative().overflow_hidden().min_h_0().min_w_0()`, so `.flex_1()` works inside flex columns without extra boilerplate.
+> **Tip:** `ScrollArea` automatically applies `.relative().overflow_hidden().min_h_0().min_w_0()`, so `.flex_1()` works inside flex columns without extra boilerplate. For horizontal or 2D layouts, pass `.axis(ScrollAxis::Horizontal)` or `.axis(ScrollAxis::Both)` (with automatic `Shift + Wheel` horizontal scrolling, 2D corner gap, and horizontal handle helpers like `scroll_to_x`, `scroll_to_left`, `scroll_to_right`, and `timeline_x`).
 
 ---
 
@@ -99,7 +100,7 @@ impl Render for LogViewer {
 }
 ```
 
-### Programmatic Navigation
+### Programmatic Navigation, Sticky Headers, Snap & Upward Prepend
 
 Inside click or keyboard handlers, call the handle method followed by `window.refresh()`:
 
@@ -111,6 +112,21 @@ window.refresh();
 // Append live items (automatically stays pinned if StickToBottom is active)
 self.list.set_item_count(self.list.len() + 1);
 window.refresh();
+
+// Prepend older history at index 0 with automatic scroll anchoring (viewport stays steady)
+self.list.prepend_items(50);
+window.refresh();
+```
+
+`VirtualList` also supports sticky section headers, CSS-like scroll snap points, floating drag badges, and keyboard navigation (`PageUp`/`PageDown`/`Home`/`End`/arrows):
+
+```rust
+virtual_list("logs", &self.list, |ix, _window, _cx| render_row(ix))
+    .flex_1()
+    .sticky_headers(vec![0, 50, 120])
+    .snap(ScrollSnap::Start)
+    .drag_badge(|top_ix| format!("Row #{}", top_ix + 1).into())
+    .focus_handle(&self.focus_handle)
 ```
 
 ### Infinite Scroll (`on_reach_end` / `on_reach_start`)

@@ -1,0 +1,61 @@
+name: Deploy Site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'docs/GUIDE.md'
+      - '.github/workflows/deploy-site.yml'
+  workflow_dispatch:
+
+# Never run on pull_request or pull_request_target so secrets are never exposed to forks/PRs.
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & Deploy to Cloudflare Workers
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      # Build runs WITHOUT Cloudflare secrets in env so third-party build scripts cannot read them.
+      - name: Install & build Astro site
+        working-directory: site
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Setup Node.js for Wrangler deploy
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Secrets are scoped strictly to this step's env and never interpolated into shell arguments.
+      - name: Deploy static assets to Cloudflare Workers
+        working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret is not configured; skipping Cloudflare deploy."
+            exit 0
+          fi
+          npx --yes wrangler@4 deploy \
+            --assets=./dist \
+            --name=gpui-scroll \
+            --compatibility-date=2025-05-01

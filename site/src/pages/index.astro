@@ -90,6 +90,29 @@ const componentGuide = [
   },
 ];
 
+const comparisonRows = [
+  {
+    raw: 'overflow_y_scroll() has no visual scrollbar',
+    solved: 'Draggable overlay or reserved scrollbars with min-thumb clamping and auto-hide fade.',
+  },
+  {
+    raw: 'High-res mouse wheels feel choppy or jumpy',
+    solved: 'Frame-rate independent f64 smooth physics with normalized Lines / Pixels deltas and rubber-band math.',
+  },
+  {
+    raw: 'Bottom-aligned chats lose thumb position on append',
+    solved: 'Clamped progress math + StickToBottom that pins new messages and unpins cleanly on upward scroll.',
+  },
+  {
+    raw: 'Variable-height virtual lists are slow to index',
+    solved: 'Fenwick-tree VirtualMetrics with O(log n) height updates, 50.9 ns visible_range, and prepend_items anchoring.',
+  },
+  {
+    raw: 'Nested scroll containers fight over wheel events',
+    solved: 'Configurable ScrollChaining (Always / Contain) returning exact unconsumed overflow deltas.',
+  },
+];
+
 const skillGuardrails = [
   {
     title: 'Selects the right primitive',
@@ -309,25 +332,53 @@ const skillGuardrails = [
         </div>
         <div class="flex flex-wrap items-center gap-4 pt-1 text-xs">
           <a
-            href="https://github.com/altobellidardo/gpui-scroll/blob/main/docs/GUIDE.md"
-            target="_blank"
-            rel="noreferrer"
+            href="/guide"
             class="inline-flex items-center gap-1 font-medium text-accent transition-colors hover:text-accent-hover"
           >
-            <span>Read full Usage Guide</span>
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-              <path d="M3.5 8.5L8.5 3.5M8.5 3.5H4.5M8.5 3.5V7.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
+            <span>Read full Usage Guide →</span>
           </a>
           <a
-            href="https://github.com/altobellidardo/gpui-scroll/blob/main/docs/GUIDE.md#9-troubleshooting"
-            target="_blank"
-            rel="noreferrer"
+            href="/guide#9-troubleshooting"
             class="text-ink-secondary transition-colors hover:text-ink"
           >
             Troubleshooting &amp; forks
           </a>
         </div>
+      </div>
+    </section>
+
+    <!-- Raw GPUI vs gpui-scroll -->
+    <section class="flex flex-col gap-6 border-t border-[var(--border-hairline)] pt-14">
+      <div class="flex flex-col gap-2">
+        <h2 class="font-display text-2xl font-medium tracking-[-0.02em] text-ink">
+          Raw GPUI vs gpui-scroll
+        </h2>
+        <p class="max-w-[60ch] text-sm leading-relaxed text-ink-secondary">
+          GPUI renders at 120fps, but desktop scrollbars, high-res wheels, and 1M-row virtualization still require dedicated state math.
+        </p>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full border-collapse text-left text-[13px]">
+          <thead>
+            <tr class="border-b border-[var(--border-strong)]">
+              <th scope="col" class="w-5/12 pb-3 pr-6 font-display text-xs font-medium text-ink-muted">
+                Pain point in raw GPUI
+              </th>
+              <th scope="col" class="pb-3 font-display text-xs font-medium text-ink">
+                How gpui-scroll solves it
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--border-hairline)]">
+            {comparisonRows.map((row) => (
+              <tr>
+                <td class="py-3.5 pr-6 align-top text-ink-secondary">{row.raw}</td>
+                <td class="py-3.5 align-top text-ink">{row.solved}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </section>
 

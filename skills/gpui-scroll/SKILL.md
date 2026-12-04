@@ -25,13 +25,14 @@ Use when adding or fixing scrollable containers, overlay scrollbars, nested scro
 | Scenario | Component | Key Configuration |
 | :--- | :--- | :--- |
 | Existing GPUI `div().overflow_y_scroll()` or `uniform_list` | `ScrollableExt` (`.with_scrollbar(id, &handle)`) | Works directly on native `ScrollHandle` / `UniformListScrollHandle` with zero extra view state |
-| Forms, settings, articles (< ~200 children) | `scroll_area(id, &handle)` | `.flex_1().w_full().smooth(true).scroll_shadows(true)` |
+| Forms, settings, articles (< ~200 children) | `scroll_area(id, &handle)` | `.flex_1().w_full().smooth(true).scroll_shadows(true)` + 1D/2D `ScrollAxis` + `scroll_to_x` / `timeline_x` |
 | Feeds, logs, chats (200 – 1M+ variable-height rows) | `virtual_list(id, &handle, render_item)` | `.overscan(4).markers(...)` + `VirtualListHandle::new(count, est_h)` |
-| Chat / streaming logs pinned to bottom | Either handle | `.with_stick_to_bottom(StickToBottom::enabled(24.0))` |
+| Chat / streaming logs pinned to bottom or loading older history | Either handle / `VirtualListHandle` | `.with_stick_to_bottom(StickToBottom::enabled(24.0))`; call `handle.prepend_items(n)` for upward infinite scroll with scroll anchoring |
+| Sticky section headers, snap points, drag badge, keyboard nav | `VirtualList` / `ScrollArea` | `.sticky_headers(vec![...])`, `.snap(ScrollSnap::Start\|Center\|End)`, `.drag_badge(\|ix\| ...)`, `.focus_handle(&focus)` |
 | Scrollable box inside another scrollable view | Inner container | `.chaining(ScrollChaining::Contain)` |
 | Infinite pagination near top/bottom | `VirtualList` | `.on_reach_end(200.0, cb)` / `.on_reach_start(200.0, cb)` |
 | Shrinking headers, progress bars, reveal effects | `handle.timeline()` / `handle.view_timeline(ix)` | `ScrollRange::Pixels` / `ViewRange::Entry\|Contain\|Exit\|Cover` + `.with_reduced_motion(...)` |
-| Custom scrollbar look & layout | `.scrollbar_theme(...)` / `.scrollbar_layout(...)` | Presets (`macos`, `windows`, `minimal`, `always_visible`) + `.scrollbar_w()`, `.scrollbar_thumb()`, `.scrollbar_rounded()`, `ScrollbarLayout::Overlay\|Reserved`, `TrackClickBehavior::Jump\|Page` |
+| Custom scrollbar look & layout | `.scrollbar_theme(...)` / `.scrollbar_layout(...)` | Presets (`macos`, `windows`, `minimal`, `always_visible`), `ScrollbarTheme::from_palette` / `from_dark_mode`, `.scrollbar_w()`, `ScrollbarLayout::Overlay\|Reserved`, `TrackClickBehavior::Jump\|Page` |
 
 ## Execution Steps
 
