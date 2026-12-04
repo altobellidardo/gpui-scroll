@@ -81,8 +81,8 @@ pub mod gpui_virtual;
 
 #[cfg(feature = "gpui")]
 pub use gpui_ext::{
-    ScrollArea, ScrollAreaHandle, ScrollAxis, ScrollbarLayout, ScrollbarTheme, TrackClickBehavior,
-    scroll_area,
+    ScrollArea, ScrollAreaHandle, ScrollAxis, ScrollbarLayout, ScrollbarTheme, ThumbRenderState,
+    ThumbRenderer, TrackClickBehavior, scroll_area,
 };
 
 #[cfg(feature = "gpui")]

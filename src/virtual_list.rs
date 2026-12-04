@@ -138,10 +138,47 @@ impl VirtualMetrics {
     }
 
     /// Resizes the item list while preserving existing measured heights.
+    ///
+    /// Appending runs in `O(1)` amortized time per added item (no full Fenwick rebuild);
+    /// shrinking runs in `O(log n)`.
     pub fn resize(&mut self, new_count: usize) {
-        self.heights.resize(new_count, self.estimated_height);
-        self.fenwick.resize(new_count + 1, 0.0);
-        self.rebuild_fenwick();
+        let old_count = self.heights.len();
+        if new_count == old_count {
+            return;
+        }
+        if new_count > old_count {
+            let added = new_count - old_count;
+            let est = self.estimated_height;
+            let est_f64 = f64::from(est);
+            self.heights.resize(new_count, est);
+            self.fenwick.reserve(added);
+            for k in (old_count + 1)..=new_count {
+                // Bucket `k` covers `(k - lowbit(k))..k`. Since `k` is appended at the tail,
+                // all sub-buckets in `(k - lowbit(k))..(k - 1)` already exist and no parent
+                // exists above `k` yet.
+                let mut sum = est_f64;
+                let stop = k - (k & k.wrapping_neg());
+                let mut child = k - 1;
+                while child > stop {
+                    sum += self.fenwick[child];
+                    child -= child & child.wrapping_neg();
+                }
+                self.fenwick.push(sum);
+            }
+            self.total_height += added as f64 * est_f64;
+        } else {
+            self.heights.truncate(new_count);
+            self.fenwick.truncate(new_count + 1);
+            // Release excess heap capacity on large shrinks (e.g. 1M -> 10 rows) while
+            // avoiding reallocations during small fluctuations.
+            if self.heights.capacity() > 4096
+                && new_count.saturating_mul(4) < self.heights.capacity()
+            {
+                self.heights.shrink_to(new_count.max(64));
+                self.fenwick.shrink_to((new_count + 1).max(65));
+            }
+            self.total_height = self.prefix_sum(new_count);
+        }
     }
 
     /// Prepends `count` items (initialized to `estimated_height`) to the start of the list,
@@ -198,7 +235,7 @@ impl VirtualMetrics {
         overscan: usize,
     ) -> Range<usize> {
         let n = self.heights.len();
-        if n == 0 || viewport_height <= 0.0 {
+        if n == 0 || !viewport_height.is_finite() || viewport_height <= 0.0 {
             return 0..0;
         }
 
@@ -277,26 +314,32 @@ impl VirtualMetrics {
         viewport_height: f32,
         align: ScrollAlign,
     ) -> f32 {
-        if self.heights.is_empty() {
+        if self.heights.is_empty() || !viewport_height.is_finite() {
             return 0.0;
         }
+        let vh = viewport_height.max(0.0);
+        let safe_current = if current_offset.is_finite() {
+            current_offset.max(0.0)
+        } else {
+            0.0
+        };
         let idx = index.min(self.heights.len() - 1);
         let top = self.item_offset(idx);
         let height = self.heights[idx];
-        let max_offset = (self.total_height() - viewport_height.max(0.0)).max(0.0);
+        let max_offset = (self.total_height() - vh).max(0.0);
 
         let raw = match align {
             ScrollAlign::Start => top,
-            ScrollAlign::Center => top - (viewport_height - height) * 0.5,
-            ScrollAlign::End => top + height - viewport_height,
+            ScrollAlign::Center => top - (vh - height) * 0.5,
+            ScrollAlign::End => top + height - vh,
             ScrollAlign::Nearest => {
                 let bottom = top + height;
-                if top < current_offset {
+                if top < safe_current {
                     top
-                } else if bottom > current_offset + viewport_height {
-                    bottom - viewport_height
+                } else if bottom > safe_current + vh {
+                    bottom - vh
                 } else {
-                    current_offset
+                    safe_current
                 }
             }
         };
@@ -332,15 +375,28 @@ impl VirtualMetrics {
             raw.clamp(0.0, max_offset)
         };
 
-        let cand_a = snap_for(top_a, h_a);
+        let mut best = snap_for(top_a, h_a);
+        let mut best_dist = (best - scroll_offset).abs();
+
+        if ix > 0 {
+            let h_prev = self.heights[ix - 1];
+            let top_prev = (top_a_f64 - f64::from(h_prev)) as f32;
+            let cand_prev = snap_for(top_prev, h_prev);
+            let dist = (cand_prev - scroll_offset).abs();
+            if dist < best_dist {
+                best = cand_prev;
+                best_dist = dist;
+            }
+        }
         if ix + 1 < n {
             let top_b = (top_a_f64 + f64::from(h_a)) as f32;
             let cand_b = snap_for(top_b, self.heights[ix + 1]);
-            if (cand_b - scroll_offset).abs() < (cand_a - scroll_offset).abs() {
-                return cand_b;
+            let dist = (cand_b - scroll_offset).abs();
+            if dist < best_dist {
+                best = cand_b;
             }
         }
-        cand_a
+        best
     }
 
     /// Computes the active sticky section header and its push-up offset for `scroll_offset`.
@@ -596,5 +652,79 @@ mod tests {
             .sum();
         assert!((f64::from(metrics.total_height()) - exact_sum).abs() < 1e-1);
         assert!((f64::from(metrics.item_offset(n)) - exact_sum).abs() < 1e-1);
+    }
+
+    #[test]
+    fn incremental_resize_grow_and_shrink_matches_linear_sums() {
+        let mut metrics = VirtualMetrics::new(32, 40.0);
+        for i in 0..32 {
+            metrics.set_measured_height(i, 25.0 + (i % 7) as f32 * 11.0);
+        }
+        // Grow past power-of-two boundaries
+        metrics.resize(137);
+        for i in [40, 63, 64, 100, 128, 136] {
+            metrics.set_measured_height(i, 73.5);
+        }
+        let mut running = 0.0_f64;
+        for i in 0..=137 {
+            assert!(
+                (metrics.item_offset_f64(i) - running).abs() < 1e-3,
+                "offset mismatch after grow at {i}"
+            );
+            if i < 137 {
+                running += f64::from(metrics.item_height(i).unwrap());
+            }
+        }
+        assert!((f64::from(metrics.total_height()) - running).abs() < 1e-2);
+
+        // Shrink and re-grow
+        metrics.resize(50);
+        let expected_50: f64 = (0..50)
+            .map(|i| f64::from(metrics.item_height(i).unwrap()))
+            .sum();
+        assert!((f64::from(metrics.total_height()) - expected_50).abs() < 1e-2);
+        assert!((metrics.item_offset_f64(50) - expected_50).abs() < 1e-3);
+
+        metrics.resize(80);
+        let expected_80 = expected_50 + 30.0 * 40.0;
+        assert!((f64::from(metrics.total_height()) - expected_80).abs() < 1e-2);
+        assert!((metrics.item_offset_f64(80) - expected_80).abs() < 1e-3);
+    }
+
+    #[test]
+    fn snap_offset_checks_previous_item_on_variable_heights() {
+        // Items: [100px, 200px, 100px], viewport = 100px.
+        // At scroll_offset = 51.0, center probe is 101.0 (inside item 1, whose center snap is 150.0, dist=99).
+        // Item 0's center snap is 0.0 (dist=51), which is strictly closer.
+        let mut metrics = VirtualMetrics::new(3, 100.0);
+        metrics.set_measured_height(1, 200.0);
+        let snapped = metrics.snap_offset(51.0, 100.0, ScrollSnap::Center);
+        assert!(snapped.abs() < 1e-3, "expected snap to 0.0, got {snapped}");
+    }
+
+    #[test]
+    fn nan_viewport_and_offset_return_safe_defaults() {
+        let metrics = VirtualMetrics::new(50, 48.0);
+        assert_eq!(metrics.visible_range(0.0, f32::NAN, 4), 0..0);
+        let off = metrics.offset_for_index(10, f32::NAN, f32::NAN, ScrollAlign::Nearest);
+        assert!(off.is_finite());
+    }
+
+    #[test]
+    fn large_shrink_releases_retained_heap_capacity() {
+        let mut metrics = VirtualMetrics::new(100_000, 48.0);
+        assert!(metrics.heights.capacity() >= 100_000);
+        metrics.resize(10);
+        assert!(
+            metrics.heights.capacity() < 1_024,
+            "expected heights capacity to shrink, got {}",
+            metrics.heights.capacity()
+        );
+        assert!(
+            metrics.fenwick.capacity() < 1_024,
+            "expected fenwick capacity to shrink, got {}",
+            metrics.fenwick.capacity()
+        );
+        assert!((metrics.total_height() - 480.0).abs() < 1e-3);
     }
 }

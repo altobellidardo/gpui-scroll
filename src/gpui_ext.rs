@@ -2,20 +2,175 @@
 //!
 //! Enabled by default via the `gpui` Cargo feature.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Instant;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, RenderOnce, ScrollHandle, StatefulInteractiveElement, StyleRefinement, Styled,
-    Window, div, hsla, linear_color_stop, linear_gradient, point, px,
+    AnyElement, App, DispatchPhase, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
+    MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, RenderOnce, ScrollHandle,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, canvas, div, hsla,
+    linear_color_stop, linear_gradient, point, px,
 };
 
 use crate::physics::{SmoothScrollConfig, WheelDelta};
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle};
-use crate::state::{ScrollChaining, ScrollState, StickToBottom};
+use crate::state::{ScrollChaining, ScrollLatching, ScrollState, StickToBottom};
 use crate::timeline::ScrollTimeline;
+
+/// Visual state passed to a custom scrollbar thumb renderer (`.render_thumb(...)`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThumbRenderState {
+    /// `true` for a vertical scrollbar thumb, `false` for horizontal.
+    pub is_vertical: bool,
+    /// Computed thumb length along the scroll axis in pixels.
+    pub thumb_length: f32,
+    /// Interpolated thumb thickness across the scroll axis in pixels.
+    pub thickness: f32,
+    /// Effective opacity in `0.0..=1.0` (accounts for auto-hide fade and `always_visible`).
+    pub opacity: f32,
+    /// Smooth hover/drag expansion progress in `0.0..=1.0`.
+    pub hover_progress: f32,
+    /// Whether the pointer is currently hovering the scrollbar track.
+    pub hovered: bool,
+    /// Whether the user is currently dragging the scrollbar thumb.
+    pub dragging: bool,
+    /// Active [`ScrollbarTheme`] for reference colors and border radius.
+    pub theme: ScrollbarTheme,
+}
+
+/// Shared custom scrollbar thumb renderer closure type.
+pub type ThumbRenderer = Rc<dyn Fn(ThumbRenderState) -> AnyElement>;
+
+static NEXT_LATCH_ID: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Default)]
+struct GlobalLatchState {
+    latch: ScrollLatching,
+    last_pointer: Option<(gpui::WindowId, f32, f32)>,
+}
+
+thread_local! {
+    static LATCH_ORIGIN: Instant = Instant::now();
+    static GLOBAL_LATCH: RefCell<GlobalLatchState> = RefCell::new(GlobalLatchState::default());
+}
+
+pub(crate) fn next_latch_id() -> u64 {
+    NEXT_LATCH_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+pub(crate) fn latch_should_handle(
+    window_id: gpui::WindowId,
+    container_id: u64,
+    timeout_ms: f64,
+    pos: (f32, f32),
+) -> bool {
+    let now_ms = LATCH_ORIGIN.with(|origin| origin.elapsed().as_secs_f64() * 1000.0);
+    GLOBAL_LATCH.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        if let Some((last_win, lx, ly)) = guard.last_pointer
+            && (last_win != window_id || (pos.0 - lx).abs() > 6.0 || (pos.1 - ly).abs() > 6.0)
+        {
+            guard.latch.release();
+        }
+        guard.last_pointer = Some((window_id, pos.0, pos.1));
+        guard.latch.set_timeout_ms(timeout_ms);
+        guard.latch.should_handle(container_id, now_ms)
+    })
+}
+
+pub(crate) fn latch_note_pointer_move(window_id: gpui::WindowId, pos: (f32, f32)) {
+    GLOBAL_LATCH.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        if let Some((last_win, lx, ly)) = guard.last_pointer
+            && (last_win != window_id || (pos.0 - lx).abs() > 6.0 || (pos.1 - ly).abs() > 6.0)
+        {
+            guard.latch.release();
+            guard.last_pointer = Some((window_id, pos.0, pos.1));
+        }
+    });
+}
+
+/// Mounts a zero-size canvas during `paint` that captures mouse move/up events
+/// across the entire GPUI window while a scrollbar thumb drag is active.
+pub(crate) fn build_window_drag_capture(
+    on_move: impl Fn(&MouseMoveEvent, &mut Window) + 'static,
+    on_up: impl Fn(&mut Window) + 'static,
+) -> gpui::Canvas<()> {
+    canvas(
+        |_, _, _| {},
+        move |_, (), window, _cx| {
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, _cx| {
+                if phase == DispatchPhase::Bubble {
+                    on_move(event, window);
+                }
+            });
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, _cx| {
+                if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
+                    on_up(window);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
+}
+
+/// Schedules a single background timer for `delay_ms` so the UI burns 0% CPU/GPU
+/// during `auto_hide_delay_ms` before waking once to run the fade-out animation.
+pub(crate) fn schedule_auto_hide_timer(
+    delay_ms: f32,
+    timer_active: &Rc<Cell<bool>>,
+    window: &Window,
+    cx: &App,
+) {
+    if timer_active.get() || !delay_ms.is_finite() || delay_ms <= 0.0 {
+        return;
+    }
+    timer_active.set(true);
+    let active = timer_active.clone();
+    let wait = Duration::from_millis(delay_ms.ceil().max(1.0) as u64);
+    window
+        .spawn(cx, async move |cx| {
+            cx.background_executor().timer(wait).await;
+            active.set(false);
+            let _ = cx.update(|window, _| window.refresh());
+        })
+        .detach();
+}
+
+/// Renders either the user's custom thumb renderer or the default styled thumb div.
+pub(crate) fn render_thumb_element(
+    state: ThumbRenderState,
+    thumb_start: f32,
+    thumb_color: Hsla,
+    renderer: Option<&ThumbRenderer>,
+) -> AnyElement {
+    let base = if state.is_vertical {
+        div()
+            .absolute()
+            .top(px(thumb_start))
+            .right(px(state.theme.margin_right))
+            .w(px(state.thickness))
+            .h(px(state.thumb_length))
+    } else {
+        div()
+            .absolute()
+            .left(px(thumb_start))
+            .bottom(px(state.theme.margin_right))
+            .w(px(state.thumb_length))
+            .h(px(state.thickness))
+    };
+
+    if let Some(render) = renderer {
+        base.child(render(state)).into_any_element()
+    } else {
+        base.rounded(px(state.theme.border_radius))
+            .bg(thumb_color)
+            .into_any_element()
+    }
+}
 
 /// Scrollable axes supported by [`ScrollArea`] and [`crate::ScrollbarWrapper`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -80,7 +235,7 @@ pub fn from_gpui_scroll_delta_y(delta: gpui::ScrollDelta) -> WheelDelta {
 pub fn from_gpui_scroll_delta_x(delta: gpui::ScrollDelta, shift_held: bool) -> WheelDelta {
     match delta {
         gpui::ScrollDelta::Lines(p) => {
-            if p.x.abs() > f32::EPSILON {
+            if p.x.abs() > f32::EPSILON && (!shift_held || p.x.abs() >= p.y.abs()) {
                 WheelDelta::Lines(-p.x)
             } else if shift_held {
                 WheelDelta::Lines(-p.y)
@@ -90,10 +245,11 @@ pub fn from_gpui_scroll_delta_x(delta: gpui::ScrollDelta, shift_held: bool) -> W
         }
         gpui::ScrollDelta::Pixels(p) => {
             let x = f32::from(p.x);
-            if x.abs() > f32::EPSILON {
+            let y = f32::from(p.y);
+            if x.abs() > f32::EPSILON && (!shift_held || x.abs() >= y.abs()) {
                 WheelDelta::Pixels(-x)
             } else if shift_held {
-                WheelDelta::Pixels(-f32::from(p.y))
+                WheelDelta::Pixels(-y)
             } else {
                 WheelDelta::Pixels(0.0)
             }
@@ -324,6 +480,8 @@ struct ScrollAreaInner {
     pending_scroll_y: Option<PendingScroll>,
     corner_gap: f32,
     last_tick: Option<Instant>,
+    latch_id: u64,
+    fade_timer_active: Rc<Cell<bool>>,
 }
 
 /// Cloneable controller for a GPUI [`ScrollArea`].
@@ -366,6 +524,8 @@ impl ScrollAreaHandle {
                 pending_scroll_y: None,
                 corner_gap: 0.0,
                 last_tick: None,
+                latch_id: next_latch_id(),
+                fade_timer_active: Rc::new(Cell::new(false)),
             })),
         }
     }
@@ -599,7 +759,15 @@ impl ScrollAreaHandle {
         self.scroll_to_x(max);
     }
 
-    fn sync_and_tick(&self, smooth: bool, axis: ScrollAxis, window: &mut Window) -> TickSnapshot {
+    #[allow(clippy::too_many_lines)]
+    fn sync_and_tick(
+        &self,
+        smooth: bool,
+        axis: ScrollAxis,
+        always_visible: bool,
+        window: &mut Window,
+        cx: &App,
+    ) -> TickSnapshot {
         let mut inner = self.inner.borrow_mut();
         let bounds = inner.gpui_handle.bounds();
         let max_offset_size = inner.gpui_handle.max_offset();
@@ -633,16 +801,25 @@ impl ScrollAreaHandle {
         };
 
         let now = Instant::now();
-        let dt_secs = inner
+        let raw_dt_secs = inner
             .last_tick
-            .map_or(1.0 / 120.0, |prev| (now - prev).as_secs_f32().min(0.05));
+            .map_or(1.0 / 120.0, |prev| (now - prev).as_secs_f32().max(0.0));
+        let dt_secs = raw_dt_secs.min(0.05);
 
-        let still_animating_scroll = if smooth {
-            inner.state.tick(dt_secs) | inner.state_x.tick(dt_secs)
+        let (vis_active_y, vis_active_x) = if smooth {
+            let _ = inner.state.tick_with_visibility_dt(dt_secs, raw_dt_secs);
+            let _ = inner.state_x.tick_with_visibility_dt(dt_secs, raw_dt_secs);
+            (
+                !always_visible && inner.state.scrollbar_opacity() > 0.0,
+                !always_visible && inner.state_x.scrollbar_opacity() > 0.0,
+            )
         } else {
             inner.state.settle_scroll();
             inner.state_x.settle_scroll();
-            inner.state.tick_visibility(dt_secs) | inner.state_x.tick_visibility(dt_secs)
+            (
+                !always_visible && inner.state.tick_visibility(raw_dt_secs),
+                !always_visible && inner.state_x.tick_visibility(raw_dt_secs),
+            )
         };
 
         let hover_step = (dt_secs / 0.10).clamp(0.0, 1.0);
@@ -652,15 +829,35 @@ impl ScrollAreaHandle {
             step_hover(&mut inner.y_track.hover_progress, active_y, hover_step)
                 | step_hover(&mut inner.x_track.hover_progress, active_x, hover_step);
 
-        if still_animating_scroll || still_animating_hover || needs_layout_sync {
+        let scroll_animating =
+            inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
+
+        let pending_y = if always_visible || !axis.allows_y() {
+            None
+        } else {
+            inner.state.pending_fade_delay_ms()
+        };
+        let pending_x = if always_visible || !axis.allows_x() {
+            None
+        } else {
+            inner.state_x.pending_fade_delay_ms()
+        };
+        let actively_fading = (vis_active_y && axis.allows_y() && pending_y.is_none() && !active_y)
+            || (vis_active_x && axis.allows_x() && pending_x.is_none() && !active_x);
+
+        if scroll_animating || still_animating_hover || needs_layout_sync || actively_fading {
             inner.last_tick = Some(now);
             window.request_animation_frame();
+        } else if let Some(delay_ms) = match (pending_y, pending_x) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => None,
+        } {
+            inner.last_tick = Some(now);
+            schedule_auto_hide_timer(delay_ms, &inner.fade_timer_active, window, cx);
         } else {
             inner.last_tick = None;
         }
-
-        let scroll_animating =
-            inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
         let scale = window.scale_factor().max(1.0);
         let snap_px = |v: f32| {
             if scroll_animating {
@@ -791,6 +988,8 @@ pub struct ScrollArea {
     shadow_height: f32,
     theme: ScrollbarTheme,
     chaining: Option<ScrollChaining>,
+    latching: Option<f64>,
+    thumb_renderer: Option<ThumbRenderer>,
     focus_handle: Option<FocusHandle>,
     style: StyleRefinement,
     children: Vec<AnyElement>,
@@ -813,6 +1012,8 @@ impl ScrollArea {
             shadow_height: 32.0,
             theme: ScrollbarTheme::default(),
             chaining: None,
+            latching: None,
+            thumb_renderer: None,
             focus_handle: None,
             style: StyleRefinement::default(),
             children: Vec::new(),
@@ -939,6 +1140,41 @@ impl ScrollArea {
         self.chaining = Some(chaining);
         self
     }
+
+    /// Enables or disables Safari/macOS-style gesture scroll latching (default: `false`).
+    ///
+    /// When enabled, continuous wheel bursts remain locked to the starting container until
+    /// `latching_timeout_ms` (default `200ms`) elapses or the pointer moves intentionally.
+    #[must_use]
+    pub const fn latching(mut self, enabled: bool) -> Self {
+        self.latching = if enabled {
+            Some(match self.latching {
+                Some(ms) => ms,
+                None => 200.0,
+            })
+        } else {
+            None
+        };
+        self
+    }
+
+    /// Sets the idle timeout in milliseconds for gesture scroll latching and enables it.
+    #[must_use]
+    pub const fn latching_timeout_ms(mut self, timeout_ms: f64) -> Self {
+        self.latching = Some(timeout_ms);
+        self
+    }
+
+    /// Sets a custom renderer for the scrollbar thumb (e.g. custom gradients, grips, or
+    /// design-system thumbs).
+    #[must_use]
+    pub fn render_thumb<E: IntoElement>(
+        mut self,
+        renderer: impl Fn(ThumbRenderState) -> E + 'static,
+    ) -> Self {
+        self.thumb_renderer = Some(Rc::new(move |state| renderer(state).into_any_element()));
+        self
+    }
 }
 
 impl Styled for ScrollArea {
@@ -954,7 +1190,8 @@ impl ParentElement for ScrollArea {
 }
 
 impl RenderOnce for ScrollArea {
-    fn render(self, window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    #[allow(clippy::too_many_lines)]
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         if let Some(chaining) = self.chaining {
             let mut inner = self.handle.inner.borrow_mut();
             inner.state.set_chaining(chaining);
@@ -962,7 +1199,9 @@ impl RenderOnce for ScrollArea {
         }
 
         let axis = self.axis;
-        let snap = self.handle.sync_and_tick(self.smooth, axis, window);
+        let snap =
+            self.handle
+                .sync_and_tick(self.smooth, axis, self.theme.always_visible, window, cx);
         let gpui_handle = self.handle.gpui_handle();
         let theme = self.theme;
         let smooth = self.smooth;
@@ -971,7 +1210,6 @@ impl RenderOnce for ScrollArea {
         let key_handle = self.handle.clone();
         let move_handle = self.handle.clone();
         let up_handle = self.handle.clone();
-        let up_out_handle = self.handle.clone();
 
         let mut outer = div();
         *outer.style() = self.style;
@@ -991,6 +1229,8 @@ impl RenderOnce for ScrollArea {
         let track_id = (self.id.clone(), "track");
         let track_x_id = (self.id.clone(), "track-x");
 
+        let latching = self.latching;
+
         // For Horizontal/Both axes, making `content_interceptor` a `flex_shrink_0()` flex child
         // inside a `flex_row` viewport lets wide children expand past 100% so GPUI computes a
         // non-zero `max_offset().width`; `min_h_full()` keeps empty space catching wheel events.
@@ -1005,7 +1245,7 @@ impl RenderOnce for ScrollArea {
             div().w_full().min_h_full()
         })
         .on_scroll_wheel(move |event, window, cx| {
-            if handle_area_wheel(&wheel_handle, axis, smooth, event, window) {
+            if handle_area_wheel(&wheel_handle, axis, smooth, latching, event, window) {
                 cx.stop_propagation();
             }
         })
@@ -1044,17 +1284,26 @@ impl RenderOnce for ScrollArea {
         };
         let inner_viewport = inner_viewport.child(content_interceptor);
 
+        let up_fast_handle = self.handle.clone();
         let mut wrapper = outer
-            .on_mouse_move(move |event, window, _cx| {
-                handle_drag_move(&move_handle, event, window);
-            })
             .on_mouse_up(MouseButton::Left, move |_event, window, _cx| {
-                handle_drag_end(&up_handle, window);
-            })
-            .on_mouse_up_out(MouseButton::Left, move |_event, window, _cx| {
-                handle_drag_end(&up_out_handle, window);
+                handle_drag_end(&up_fast_handle, window);
             })
             .child(inner_viewport);
+        if latching.is_some() {
+            wrapper = wrapper.on_mouse_move(|event, window, _cx| {
+                latch_note_pointer_move(
+                    window.window_handle().window_id(),
+                    (f32::from(event.position.x), f32::from(event.position.y)),
+                );
+            });
+        }
+        if snap.y.track.dragging || snap.x.track.dragging {
+            wrapper = wrapper.child(build_window_drag_capture(
+                move |event, window| handle_drag_move(&move_handle, event, window),
+                move |window| handle_drag_end(&up_handle, window),
+            ));
+        }
 
         if self.scroll_shadows && axis.allows_y() && snap.y.geom.is_scrollable() {
             wrapper =
@@ -1069,6 +1318,7 @@ impl RenderOnce for ScrollArea {
                 theme,
                 self.track_click,
                 corner_gap,
+                self.thumb_renderer.as_ref(),
             ));
         }
         if show_x {
@@ -1079,6 +1329,7 @@ impl RenderOnce for ScrollArea {
                 theme,
                 self.track_click,
                 corner_gap,
+                self.thumb_renderer.as_ref(),
             ));
         }
 
@@ -1117,11 +1368,23 @@ fn handle_area_wheel(
     handle: &ScrollAreaHandle,
     axis: ScrollAxis,
     smooth: bool,
+    latching: Option<f64>,
     event: &gpui::ScrollWheelEvent,
     window: &mut Window,
 ) -> bool {
     let shift = event.modifiers.shift;
     let mut inner = handle.inner.borrow_mut();
+
+    if let Some(timeout_ms) = latching
+        && !latch_should_handle(
+            window.window_handle().window_id(),
+            inner.latch_id,
+            timeout_ms,
+            (f32::from(event.position.x), f32::from(event.position.y)),
+        )
+    {
+        return false;
+    }
 
     // Immediately cancel residual momentum when the user rests fingers on a trackpad.
     if matches!(event.touch_phase, gpui::TouchPhase::Started) {
@@ -1230,7 +1493,8 @@ pub(crate) fn geometry_with_corner_gap(
     if corner_gap <= 0.0 || !geom.is_scrollable() {
         return geom;
     }
-    let effective_vp = (geom.track_length - corner_gap).max(0.0);
+    let original_vp = geom.track_length + 2.0 * style.track_padding;
+    let effective_vp = (original_vp - corner_gap).max(0.0);
     ScrollbarGeometry::compute(offset, effective_vp, effective_vp + geom.max_offset, style)
 }
 
@@ -1306,6 +1570,7 @@ fn handle_drag_end(handle: &ScrollAreaHandle, window: &mut Window) {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn build_horizontal_track(
     track_id: (ElementId, &'static str),
     handle: &ScrollAreaHandle,
@@ -1313,6 +1578,7 @@ fn build_horizontal_track(
     theme: ScrollbarTheme,
     track_click: TrackClickBehavior,
     corner_gap: f32,
+    thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
     let effective_opacity = if theme.always_visible {
         1.0
@@ -1404,16 +1670,21 @@ fn build_horizontal_track(
             inner.last_tick = Some(Instant::now());
             window.refresh();
         })
-        .child(
-            div()
-                .absolute()
-                .left(px(render_geom.thumb_start))
-                .bottom(px(theme.margin_right))
-                .w(px(render_geom.thumb_length))
-                .h(px(thumb_h))
-                .rounded(px(theme.border_radius))
-                .bg(thumb_color),
-        )
+        .child(render_thumb_element(
+            ThumbRenderState {
+                is_vertical: false,
+                thumb_length: render_geom.thumb_length,
+                thickness: thumb_h,
+                opacity: effective_opacity,
+                hover_progress: snap.track.hover_progress,
+                hovered: snap.track.hovered,
+                dragging: snap.track.dragging,
+                theme,
+            },
+            render_geom.thumb_start,
+            thumb_color,
+            thumb_renderer,
+        ))
 }
 
 pub(crate) fn build_edge_shadow(
@@ -1447,6 +1718,7 @@ pub(crate) fn build_edge_shadow(
     if top { base.top_0() } else { base.bottom_0() }
 }
 
+#[allow(clippy::too_many_lines)]
 fn build_scrollbar_track(
     track_id: (ElementId, &'static str),
     handle: &ScrollAreaHandle,
@@ -1454,6 +1726,7 @@ fn build_scrollbar_track(
     theme: ScrollbarTheme,
     track_click: TrackClickBehavior,
     corner_gap: f32,
+    thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
     let effective_opacity = if theme.always_visible {
         1.0
@@ -1550,16 +1823,21 @@ fn build_scrollbar_track(
             inner.last_tick = Some(Instant::now());
             window.refresh();
         })
-        .child(
-            div()
-                .absolute()
-                .top(px(render_geom.thumb_start))
-                .right(px(theme.margin_right))
-                .w(px(thumb_w))
-                .h(px(render_geom.thumb_length))
-                .rounded(px(theme.border_radius))
-                .bg(thumb_color),
-        )
+        .child(render_thumb_element(
+            ThumbRenderState {
+                is_vertical: true,
+                thumb_length: render_geom.thumb_length,
+                thickness: thumb_w,
+                opacity: effective_opacity,
+                hover_progress: snap.track.hover_progress,
+                hovered: snap.track.hovered,
+                dragging: snap.track.dragging,
+                theme,
+            },
+            render_geom.thumb_start,
+            thumb_color,
+            thumb_renderer,
+        ))
 }
 
 #[cfg(test)]

@@ -29,10 +29,10 @@ Use when adding or fixing scrollable containers, overlay scrollbars, nested scro
 | Feeds, logs, chats (200 – 1M+ variable-height rows) | `virtual_list(id, &handle, render_item)` | `.overscan(4).markers(...)` + `VirtualListHandle::new(count, est_h)` |
 | Chat / streaming logs pinned to bottom or loading older history | Either handle / `VirtualListHandle` | `.with_stick_to_bottom(StickToBottom::enabled(24.0))`; call `handle.prepend_items(n)` for upward infinite scroll with scroll anchoring |
 | Sticky section headers, snap points, drag badge, keyboard nav | `VirtualList` / `ScrollArea` | `.sticky_headers(vec![...])`, `.snap(ScrollSnap::Start\|Center\|End)`, `.drag_badge(\|ix\| ...)`, `.focus_handle(&focus)` |
-| Scrollable box inside another scrollable view | Inner container | `.chaining(ScrollChaining::Contain)` |
+| Scrollable box inside another scrollable view | Inner container | `.chaining(ScrollChaining::Contain)` and optionally `.latching(true)` for Safari/macOS gesture latching |
 | Infinite pagination near top/bottom | `VirtualList` | `.on_reach_end(200.0, cb)` / `.on_reach_start(200.0, cb)` |
 | Shrinking headers, progress bars, reveal effects | `handle.timeline()` / `handle.view_timeline(ix)` | `ScrollRange::Pixels` / `ViewRange::Entry\|Contain\|Exit\|Cover` + `.with_reduced_motion(...)` |
-| Custom scrollbar look & layout | `.scrollbar_theme(...)` / `.scrollbar_layout(...)` | Presets (`macos`, `windows`, `minimal`, `always_visible`), `ScrollbarTheme::from_palette` / `from_dark_mode`, `.scrollbar_w()`, `ScrollbarLayout::Overlay\|Reserved`, `TrackClickBehavior::Jump\|Page` |
+| Custom scrollbar look, layout & thumb | `.scrollbar_theme(...)` / `.render_thumb(...)` | Presets (`macos`, `windows`, `minimal`, `always_visible`), `ScrollbarTheme::from_palette` / `from_dark_mode`, `.render_thumb(\|state\| ...)`, `ScrollbarLayout::Overlay\|Reserved`, `TrackClickBehavior::Jump\|Page` |
 
 ## Execution Steps
 

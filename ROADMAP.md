@@ -63,7 +63,7 @@ Goal: Bring CSS Scroll-Driven Animations (`scroll()` / `view()`) to native GPUI 
 - [x] Sticky section headers inside `VirtualList`
 - [x] Horizontal (`overflow_x`) and 2D (`both`) scroll areas with dual overlay scrollbars + `Shift + Wheel` horizontal scrolling
 - [x] Floating drag badge/tooltip (`drag_badge` — show current date, line number, or letter while dragging)
-- [ ] Custom thumb renderer
+- [x] Custom thumb renderer
 - [x] CSS-like scroll snap points (`ScrollSnap::Start | Center | End`) for carousels and galleries
 - [x] Keyboard scrolling bindings (`ArrowUp`/`ArrowDown`, `PageUp`/`PageDown`, `Home`/`End`, `Space`)
 - [x] Optional gesture scroll latching (`ScrollLatching` — keep wheel gestures locked to the starting container until a short pause or intentional pointer move)
@@ -91,10 +91,10 @@ Goal: Harden edge cases, benchmark hot paths, and ensure smooth adoption across 
 
 Goal: Close the remaining subtle desktop UX gaps (window-level drag capture, zero-CPU idle timers, custom thumb rendering, and wired scroll latching) before freezing the `1.0` API.
 
-- [ ] Window-level pointer capture while dragging a scrollbar thumb (drag stays smooth even if the cursor leaves a narrow sidebar)
-- [ ] Timer-backed `auto_hide_delay_ms` scheduling (0% GPU/CPU frames during the 800ms idle wait before fade-out)
-- [ ] Custom thumb renderer (`.render_thumb(...)`) for custom gradients, grips, or design-system thumbs
-- [ ] Wire `ScrollLatching` into `ScrollArea` and `VirtualList` (`.latching(true)`) for Safari/macOS-style nested scroll ergonomics
+- [x] Window-level pointer capture while dragging a scrollbar thumb (drag stays smooth even if the cursor leaves a narrow sidebar)
+- [x] Timer-backed `auto_hide_delay_ms` scheduling (0% GPU/CPU frames during the 800ms idle wait before fade-out)
+- [x] Custom thumb renderer (`.render_thumb(...)`) for custom gradients, grips, or design-system thumbs
+- [x] Wire `ScrollLatching` into `ScrollArea` and `VirtualList` (`.latching(true)`) for Safari/macOS-style nested scroll ergonomics
 - [ ] Official `gpui 0.3` compatibility pass when released on crates.io
 
 ---

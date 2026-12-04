@@ -164,12 +164,38 @@ impl ScrollbarVisibility {
         }
     }
 
+    /// Returns `true` while the scrollbar thumb is actively being dragged.
+    #[inline]
+    #[must_use]
+    pub const fn is_dragging(&self) -> bool {
+        self.dragging
+    }
+
     /// Updates thumb drag state.
     pub fn set_dragging(&mut self, dragging: bool) {
         self.dragging = dragging;
         if dragging {
             self.opacity = 1.0;
             self.idle_ms = 0.0;
+        }
+    }
+
+    /// Returns the remaining idle delay in milliseconds before fade-out begins,
+    /// or `None` if the scrollbar is hidden, hovered, dragged, or already fading out.
+    ///
+    /// Useful for scheduling a one-shot timer instead of spinning animation frames
+    /// during `auto_hide_delay_ms`.
+    #[inline]
+    #[must_use]
+    pub fn pending_fade_delay_ms(&self, style: &ScrollbarStyle) -> Option<f32> {
+        if self.hovered || self.dragging || self.opacity <= 0.0 {
+            return None;
+        }
+        let remaining = style.auto_hide_delay_ms - self.idle_ms;
+        if remaining > 0.0 {
+            Some(remaining)
+        } else {
+            None
         }
     }
 
@@ -242,6 +268,31 @@ mod tests {
 
         assert!(!vis.tick(style.fade_duration_ms, &style));
         assert!((vis.opacity()).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn pending_fade_delay_tracks_idle_wait_and_clears_during_fade() {
+        let style = ScrollbarStyle::default();
+        let mut vis = ScrollbarVisibility::new();
+        assert_eq!(vis.pending_fade_delay_ms(&style), None);
+
+        vis.on_scroll_activity();
+        assert_eq!(
+            vis.pending_fade_delay_ms(&style),
+            Some(style.auto_hide_delay_ms)
+        );
+
+        vis.set_hovered(true);
+        assert_eq!(vis.pending_fade_delay_ms(&style), None);
+
+        vis.set_hovered(false);
+        assert_eq!(
+            vis.pending_fade_delay_ms(&style),
+            Some(style.auto_hide_delay_ms)
+        );
+
+        assert!(vis.tick(style.auto_hide_delay_ms, &style));
+        assert_eq!(vis.pending_fade_delay_ms(&style), None);
     }
 
     #[test]

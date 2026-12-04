@@ -35,36 +35,63 @@ let header_h = tl.map(&ScrollRange::Pixels(0.0..180.0), 128.0..52.0, Easing::Eas
 let vtl = self.list.view_timeline(ix).with_reduced_motion(reduced);
 let opacity = vtl.entry_exit_opacity(Easing::EaseOutCubic);`;
 
+const comparisonRows = [
+  {
+    raw: 'overflow_y_scroll() ships no scrollbar and drops drags outside narrow sidebars',
+    solved: 'Overlay or Reserved scrollbars with window-level drag capture, Jump/Page track clicks, and .render_thumb() customization.',
+  },
+  {
+    raw: 'Idle auto-hide loops burn 120–360Hz GPU frames waiting to fade out',
+    solved: 'Timer-backed auto_hide_delay_ms sleeps at 0% CPU/GPU during the idle wait and wakes once for the 200ms fade.',
+  },
+  {
+    raw: 'Variable-height lists stall on append or jump when loading older history',
+    solved: 'Fenwick-tree VirtualMetrics with 11.8 ns O(1) appends on 1M rows, 50.9 ns visible_range, and prepend_items anchoring at offset 0.',
+  },
+  {
+    raw: 'f32 offsets lose sub-pixel steps past 16.7M px and high-res wheels stutter',
+    solved: 'Frame-rate independent f64 exp2 physics (60–360Hz invariant), instant trackpad/reversal momentum cancel, and HiDPI snapping.',
+  },
+  {
+    raw: 'Bottom-pinned chats yank the scrollbar while dragging or lose pin state',
+    solved: 'StickToBottom pins streaming rows, yields automatically during active thumb drags, and unpins cleanly on upward wheel.',
+  },
+  {
+    raw: 'Nested scrollboxes hijack continuous wheel bursts across containers',
+    solved: 'ScrollChaining (Contain / Always), multi-window ScrollLatching (.latching(true)), and cross-OS Shift+Wheel horizontal support.',
+  },
+];
+
 const features = [
   {
     title: 'One-line native scrollbars',
     metric: 'ScrollableExt',
-    body: 'Chain .with_scrollbar() directly on gpui::ScrollHandle or UniformListScrollHandle with zero extra view state. Supports Overlay or Reserved gutters, Jump or Page track clicks, and 2D corner gaps.',
+    body: 'Chain .with_scrollbar() directly on gpui::ScrollHandle or UniformListScrollHandle with zero extra view state. Supports Overlay or Reserved gutters, Jump or Page clicks, .render_thumb(), and 2D corner gaps.',
   },
   {
     title: '1M+ variable-height rows',
-    metric: '50.9 ns',
-    body: 'VirtualList indexes dynamic heights in an O(log n) Fenwick tree. Ships with sticky headers (70.7 ns, 76x faster), ScrollSnap, track markers, and floating drag badges.',
+    metric: '11.8 ns append',
+    body: 'VirtualList indexes dynamic heights in an O(log n) Fenwick tree with O(1) amortized streaming appends, sticky headers (52 ns, 76x faster), ScrollSnap, track markers, and drag badges.',
   },
   {
-    title: 'Chat and log ergonomics',
+    title: 'Zero-jump chats and logs',
     metric: 'StickToBottom',
-    body: 'Pin streaming feeds to the bottom and unpin cleanly on upward wheel input. Load older messages with prepend_items and automatic scroll anchoring so the viewport never jumps.',
+    body: 'Pin streaming feeds to the bottom without fighting active thumb drags. Load older history with prepend_items and automatic scroll anchoring so the viewport stays locked to the same row.',
   },
   {
-    title: '120–360Hz f64 physics',
-    metric: '9.7 ns/tick',
-    body: 'Frame-rate independent exp2 decay keeps sub-pixel precision past 50M px. Cancels residual momentum on trackpad touch or reversal, with ScrollChaining::Contain and 2D Shift+Wheel.',
+    title: '60–360Hz f64 physics',
+    metric: '0% idle CPU',
+    body: 'Frame-rate independent exp2 decay keeps sub-pixel precision past 50M px. Timer-backed auto-hide burns 0% frames while idle, with ScrollChaining::Contain and .latching(true) for nested views.',
   },
   {
     title: 'Scroll-driven timelines',
-    metric: '0.52 ns',
+    metric: '0.40 ns',
     body: 'Drive shrinking headers, progress bars, and Entry / Contain / Exit / Cover reveals with ScrollTimeline and ViewTimeline, with prefers-reduced-motion built in.',
   },
   {
     title: 'Headless core and theming',
     metric: '0 deps · 47 KB',
-    body: 'Disable default features for deterministic tests, custom GPUI forks, or WASM. Style scrollbars with macOS, Windows, and minimal presets or ScrollbarTheme::from_palette.',
+    body: 'Disable default features for deterministic tests, custom GPUI forks, or WASM. Style scrollbars with macOS, Windows, and minimal presets, ScrollbarTheme::from_palette, or custom thumb renderers.',
   },
 ];
 
@@ -77,40 +104,17 @@ const componentGuide = [
   {
     need: 'Forms, settings, documents (< 200 items)',
     api: 'ScrollArea',
-    detail: 'Smooth wheel physics, edge shadows, 2D axes',
+    detail: 'Smooth f64 physics, edge shadows, 2D axes, .latching(true)',
   },
   {
     need: 'Chats, logs, feeds (200 – 1M+ variable rows)',
     api: 'VirtualList',
-    detail: 'O(log n) height index, sticky headers, markers',
+    detail: 'O(log n) height index, sticky headers, prepend_items, markers',
   },
   {
     need: 'Headless tests, GPUI forks, or WASM',
     api: 'default-features = false',
     detail: 'Pure Rust core with #![forbid(unsafe_code)]',
-  },
-];
-
-const comparisonRows = [
-  {
-    raw: 'overflow_y_scroll() has no visual scrollbar',
-    solved: 'Draggable overlay or reserved scrollbars with min-thumb clamping and auto-hide fade.',
-  },
-  {
-    raw: 'High-res mouse wheels feel choppy or jumpy',
-    solved: 'Frame-rate independent f64 smooth physics with normalized Lines / Pixels deltas and rubber-band math.',
-  },
-  {
-    raw: 'Bottom-aligned chats lose thumb position on append',
-    solved: 'Clamped progress math + StickToBottom that pins new messages and unpins cleanly on upward scroll.',
-  },
-  {
-    raw: 'Variable-height virtual lists are slow to index',
-    solved: 'Fenwick-tree VirtualMetrics with O(log n) height updates, 50.9 ns visible_range, and prepend_items anchoring.',
-  },
-  {
-    raw: 'Nested scroll containers fight over wheel events',
-    solved: 'Configurable ScrollChaining (Always / Contain) returning exact unconsumed overflow deltas.',
   },
 ];
 
@@ -129,22 +133,22 @@ const skillGuardrails = [
   },
   {
     title: 'Prevents nested scroll fights',
-    body: 'Stops duplicate overflow_y_scroll() wrappers on the same axis and wires ScrollChaining::Contain when nesting.',
+    body: 'Stops duplicate overflow_y_scroll() wrappers on the same axis and wires ScrollChaining::Contain or .latching(true).',
   },
 ];
 ---
 
-<Layout title="gpui-scroll — Smooth 120fps scrolling for GPUI" active="home">
+<Layout title="gpui-scroll — Smooth native scrolling & 1M-row virtualization for GPUI" active="home">
   <main class="flex flex-col gap-20 md:gap-28">
     <!-- Hero + Dual Install + Live WASM Instrument -->
     <section class="enter grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-14">
       <div class="flex flex-col gap-6 lg:col-span-6">
         <h1 class="font-display text-4xl font-semibold leading-[1.06] tracking-[-0.03em] text-ink md:text-5xl">
-          Smooth 120fps scrolling for GPUI.
+          Smooth native scrolling for GPUI.
         </h1>
 
         <p class="max-w-[54ch] text-[15px] leading-relaxed text-ink-secondary">
-          Overlay and reserved scrollbars, <span class="font-mono text-ink">O(log n)</span> virtualization for 1M+ variable-height rows, and scroll-driven timelines—<span class="font-mono text-ink">~130 ns/frame</span> in pure Rust with <span class="font-mono text-ink">#![forbid(unsafe_code)]</span>.
+          Raw GPUI stops at <code class="whitespace-nowrap font-mono text-xs text-ink">overflow_y_scroll()</code>. <span class="text-ink">gpui-scroll</span> solves draggable scrollbars, 1M-row variable-height virtualization, zero-jump chat history, and scroll timelines—<span class="whitespace-nowrap font-mono text-ink">~130 ns/frame</span> in pure Rust with <span class="whitespace-nowrap font-mono text-ink">#![forbid(unsafe_code)]</span>.
         </p>
 
         <!-- Dual Install Block: Crate + AI Agent Skill -->
@@ -223,15 +227,15 @@ const skillGuardrails = [
       </div>
     </section>
 
-    <!-- Core Features -->
-    <section class="flex flex-col gap-8 border-t border-[var(--border-hairline)] pt-14">
+    <!-- Pain Points Solved: Raw GPUI vs gpui-scroll -->
+    <section class="flex flex-col gap-6 border-t border-[var(--border-hairline)] pt-14">
       <div class="flex flex-wrap items-end justify-between gap-4">
         <div class="flex flex-col gap-2">
           <h2 class="font-display text-2xl font-medium tracking-[-0.02em] text-ink">
-            Built for real desktop viewports
+            What breaks when you hand-roll scroll in GPUI
           </h2>
-          <p class="max-w-[60ch] text-sm leading-relaxed text-ink-secondary">
-            Six primitives covering native GPUI handles, 1M-row virtualized feeds, and headless WASM builds in v{CRATE_VERSION}.
+          <p class="max-w-[64ch] text-sm leading-relaxed text-ink-secondary">
+            Drawing a scrollbar rectangle takes 30 lines. Surviving 1M variable-height rows, HiDPI measurement, window-wide drags, and 0% idle battery drain is the hard part.
           </p>
         </div>
         <a
@@ -240,6 +244,41 @@ const skillGuardrails = [
         >
           See Criterion benchmarks →
         </a>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full border-collapse text-left text-[13px]">
+          <thead>
+            <tr class="border-b border-[var(--border-strong)]">
+              <th scope="col" class="w-5/12 pb-3 pr-6 font-display text-xs font-medium text-ink-muted">
+                What breaks in raw GPUI or custom wrappers
+              </th>
+              <th scope="col" class="pb-3 font-display text-xs font-medium text-ink">
+                How gpui-scroll solves it
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--border-hairline)]">
+            {comparisonRows.map((row) => (
+              <tr>
+                <td class="py-3.5 pr-6 align-top text-ink-secondary">{row.raw}</td>
+                <td class="py-3.5 align-top text-ink">{row.solved}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Core Features -->
+    <section class="flex flex-col gap-8 border-t border-[var(--border-hairline)] pt-14">
+      <div class="flex flex-col gap-2">
+        <h2 class="font-display text-2xl font-medium tracking-[-0.02em] text-ink">
+          Built for real desktop viewports
+        </h2>
+        <p class="max-w-[60ch] text-sm leading-relaxed text-ink-secondary">
+          Six primitives covering native GPUI handles, 1M-row virtualized feeds, and headless WASM builds in v{CRATE_VERSION}.
+        </p>
       </div>
 
       <div class="grid grid-cols-1 gap-x-10 gap-y-8 md:grid-cols-2 lg:grid-cols-3">
@@ -348,50 +387,15 @@ const skillGuardrails = [
       </div>
     </section>
 
-    <!-- Raw GPUI vs gpui-scroll -->
-    <section class="flex flex-col gap-6 border-t border-[var(--border-hairline)] pt-14">
-      <div class="flex flex-col gap-2">
-        <h2 class="font-display text-2xl font-medium tracking-[-0.02em] text-ink">
-          Raw GPUI vs gpui-scroll
-        </h2>
-        <p class="max-w-[60ch] text-sm leading-relaxed text-ink-secondary">
-          GPUI renders at 120fps, but desktop scrollbars, high-res wheels, and 1M-row virtualization still require dedicated state math.
-        </p>
-      </div>
-
-      <div class="overflow-x-auto">
-        <table class="w-full border-collapse text-left text-[13px]">
-          <thead>
-            <tr class="border-b border-[var(--border-strong)]">
-              <th scope="col" class="w-5/12 pb-3 pr-6 font-display text-xs font-medium text-ink-muted">
-                Pain point in raw GPUI
-              </th>
-              <th scope="col" class="pb-3 font-display text-xs font-medium text-ink">
-                How gpui-scroll solves it
-              </th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-[var(--border-hairline)]">
-            {comparisonRows.map((row) => (
-              <tr>
-                <td class="py-3.5 pr-6 align-top text-ink-secondary">{row.raw}</td>
-                <td class="py-3.5 align-top text-ink">{row.solved}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-
     <!-- Official AI Agent Skill + Install Close -->
     <section class="grid grid-cols-1 items-start gap-10 border-t border-[var(--border-hairline)] pt-14 lg:grid-cols-12">
       <div class="flex flex-col gap-6 lg:col-span-7">
         <div class="flex flex-col gap-2">
           <h2 class="font-display text-2xl font-medium tracking-[-0.02em] text-ink">
-            Ship with your AI coding agent
+            Stop agents from reinventing broken scroll math
           </h2>
           <p class="max-w-[58ch] text-sm leading-relaxed text-ink-secondary">
-            <code class="font-mono text-xs text-ink">gpui-scroll</code> ships an official Agent Skill compatible with Antigravity, Claude Code, Cursor, and Codex so generated GPUI scroll code compiles and behaves on the first pass.
+            Install the official Agent Skill for Antigravity, Claude Code, Cursor, and Codex so your coding agent wires <code class="font-mono text-xs text-ink">gpui-scroll</code> cleanly instead of generating fragile custom scroll loops.
           </p>
         </div>
 

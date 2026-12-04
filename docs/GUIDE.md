@@ -180,6 +180,8 @@ scroll_area("code-block", &inner_handle)
 
 Use `ScrollChaining::Always` (the default) if you want overflow deltas to continue scrolling the outer container once the inner container hits its top or bottom boundary.
 
+For Safari/macOS-style gesture latching (preventing an inner container that scrolls under the cursor mid-gesture from hijacking a continuous wheel burst), enable `.latching(true)` (with optional `.latching_timeout_ms(200.0)`) on `ScrollArea` or `VirtualList`. Intentional pointer movement automatically releases the latch.
+
 ---
 
 ## 5. One-Line Native GPUI Scrollbars (`ScrollableExt`)
@@ -262,6 +264,7 @@ Direct shortcuts available on all three GPUI elements:
 - `.scrollbar_margin(px)`
 - `.scrollbar_layout(ScrollbarLayout::Overlay | Reserved)`
 - `.track_click(TrackClickBehavior::Jump | Page)`
+- `.render_thumb(|state: ThumbRenderState| ...)` — custom thumb element (gradients, grips, or design-system tokens) while `gpui-scroll` keeps drag capture, geometry, and auto-hide fade managed automatically.
 
 ---
 

@@ -77,6 +77,13 @@ impl ScrollLatching {
         }
     }
 
+    /// Updates the idle timeout in milliseconds.
+    pub fn set_timeout_ms(&mut self, timeout_ms: f64) {
+        if timeout_ms.is_finite() {
+            self.timeout_ms = timeout_ms.max(0.0);
+        }
+    }
+
     /// Releases the latch immediately (call on intentional pointer movement).
     pub fn release(&mut self) {
         self.active_container = None;
@@ -282,7 +289,10 @@ impl ScrollState {
         let max_offset = (self.content_size - self.viewport_size).max(0.0);
         self.physics.set_max_offset(max_offset);
 
-        if self.stick_to_bottom.is_pinned() && (max_offset - prev_max).abs() > 0.5 {
+        if self.stick_to_bottom.is_pinned()
+            && !self.visibility.is_dragging()
+            && (max_offset - prev_max).abs() > 0.5
+        {
             if self.physics.is_animating() {
                 self.physics.retarget(max_offset);
             } else {
@@ -358,9 +368,30 @@ impl ScrollState {
     /// Returns `true` if another animation frame is required.
     #[inline]
     pub fn tick(&mut self, dt_secs: f32) -> bool {
-        let animating_scroll = self.physics.step(dt_secs);
-        let animating_fade = self.tick_visibility(dt_secs);
+        self.tick_with_visibility_dt(dt_secs, dt_secs)
+    }
+
+    /// Advances scroll physics by `physics_dt_secs` and scrollbar auto-hide by `visibility_dt_secs`.
+    ///
+    /// Useful when waking from a timer after `auto_hide_delay_ms`, where visibility should
+    /// advance by the full elapsed duration while scroll physics stays clamped.
+    #[inline]
+    pub fn tick_with_visibility_dt(
+        &mut self,
+        physics_dt_secs: f32,
+        visibility_dt_secs: f32,
+    ) -> bool {
+        let animating_scroll = self.physics.step(physics_dt_secs);
+        let animating_fade = self.tick_visibility(visibility_dt_secs);
         animating_scroll || animating_fade
+    }
+
+    /// Returns the remaining idle delay in milliseconds before scrollbar fade-out begins,
+    /// or `None` if hidden, hovered/dragged, or already fading.
+    #[inline]
+    #[must_use]
+    pub fn pending_fade_delay_ms(&self) -> Option<f32> {
+        self.visibility.pending_fade_delay_ms(&self.scrollbar_style)
     }
 
     /// Returns the current interpolated scroll offset.
@@ -531,5 +562,27 @@ mod tests {
         // User scrolls back into threshold -> fires cleanly once
         assert!(tracker.check_end(180.0, 6_200.0, 200.0));
         assert!(!tracker.check_end(100.0, 6_200.0, 200.0));
+    }
+
+    #[test]
+    fn stick_to_bottom_does_not_fight_active_thumb_drag() {
+        let mut state = ScrollState::new().with_stick_to_bottom(StickToBottom::enabled(24.0));
+        state.update_bounds(500.0, 2_000.0);
+        assert!((state.offset() - 1_500.0).abs() < 1e-3);
+
+        // User starts dragging thumb while pinned near bottom; new content arrives mid-drag.
+        state.visibility_mut().set_dragging(true);
+        state.update_bounds(500.0, 2_500.0);
+        assert!(
+            (state.offset() - 1_500.0).abs() < 1e-3,
+            "StickToBottom yanked offset during active thumb drag: {}",
+            state.offset()
+        );
+
+        // After releasing drag, future updates resume pinning cleanly.
+        state.visibility_mut().set_dragging(false);
+        state.jump_to(2_000.0);
+        state.update_bounds(500.0, 3_000.0);
+        assert!((state.offset() - 2_500.0).abs() < 1e-3);
     }
 }

@@ -2,7 +2,7 @@
 //! automatic row measurement with scroll anchoring, `StickToBottom`, and
 //! overlay scrollbar track markers.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Instant;
@@ -14,8 +14,10 @@ use gpui::{
 };
 
 use crate::gpui_ext::{
-    ScrollbarLayout, ScrollbarTheme, TrackClickBehavior, build_edge_shadow,
-    compute_track_click_target, from_gpui_scroll_delta_y, wheel_delta_is_nonzero,
+    ScrollbarLayout, ScrollbarTheme, ThumbRenderState, ThumbRenderer, TrackClickBehavior,
+    build_edge_shadow, build_window_drag_capture, compute_track_click_target,
+    from_gpui_scroll_delta_y, latch_note_pointer_move, latch_should_handle, next_latch_id,
+    render_thumb_element, schedule_auto_hide_timer, wheel_delta_is_nonzero,
 };
 use crate::physics::{SmoothScrollConfig, WheelDelta};
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle};
@@ -76,6 +78,8 @@ struct VirtualListInner {
     drag_start_y: f32,
     drag_start_offset: f32,
     last_tick: Option<Instant>,
+    latch_id: u64,
+    fade_timer_active: Rc<Cell<bool>>,
 }
 
 /// Cloneable controller for a GPUI [`VirtualList`].
@@ -110,6 +114,8 @@ impl VirtualListHandle {
                 drag_start_y: 0.0,
                 drag_start_offset: 0.0,
                 last_tick: None,
+                latch_id: next_latch_id(),
+                fade_timer_active: Rc::new(Cell::new(false)),
             })),
         }
     }
@@ -189,7 +195,12 @@ impl VirtualListHandle {
             inner.state.update_bounds(vh, total);
         }
         if added_h > 0.0 {
-            inner.state.apply_anchor(0.0, added_h);
+            // Prepended items sit strictly before index 0, so pass `-1.0` to anchor even
+            // when the user is resting at `offset == 0.0` (the upward infinite-scroll case).
+            inner.state.apply_anchor(-1.0, added_h);
+            if inner.dragging {
+                inner.drag_start_offset += added_h;
+            }
         }
     }
 
@@ -348,7 +359,14 @@ impl VirtualListHandle {
         inner.last_tick = Some(Instant::now());
     }
 
-    fn sync_and_tick(&self, smooth: bool, overscan: usize, window: &mut Window) -> VirtualSnapshot {
+    fn sync_and_tick(
+        &self,
+        smooth: bool,
+        overscan: usize,
+        always_visible: bool,
+        window: &mut Window,
+        cx: &App,
+    ) -> VirtualSnapshot {
         let mut inner = self.inner.borrow_mut();
         let vh = inner
             .viewport_bounds
@@ -374,15 +392,17 @@ impl VirtualListHandle {
         };
 
         let now = Instant::now();
-        let dt_secs = inner
+        let raw_dt_secs = inner
             .last_tick
-            .map_or(1.0 / 120.0, |prev| (now - prev).as_secs_f32().min(0.05));
+            .map_or(1.0 / 120.0, |prev| (now - prev).as_secs_f32().max(0.0));
+        let dt_secs = raw_dt_secs.min(0.05);
 
-        let still_animating_tick = if smooth {
-            inner.state.tick(dt_secs)
+        let vis_active = if smooth {
+            let _ = inner.state.tick_with_visibility_dt(dt_secs, raw_dt_secs);
+            !always_visible && inner.state.scrollbar_opacity() > 0.0
         } else {
             inner.state.settle_scroll();
-            inner.state.tick_visibility(dt_secs)
+            !always_visible && inner.state.tick_visibility(raw_dt_secs)
         };
         // Track pure scroll-physics motion separately from scrollbar auto-hide fade so
         // ScrollSnap and pending_target clear immediately when scrolling settles (not 1s later).
@@ -407,9 +427,20 @@ impl VirtualListHandle {
             inner.pending_target = None;
         }
 
-        if still_animating_tick || still_animating_hover || needs_layout_sync {
+        let pending_fade = if always_visible {
+            None
+        } else {
+            inner.state.pending_fade_delay_ms()
+        };
+        let actively_fading =
+            vis_active && pending_fade.is_none() && !inner.hovered && !inner.dragging;
+
+        if scroll_animating || still_animating_hover || needs_layout_sync || actively_fading {
             inner.last_tick = Some(now);
             window.request_animation_frame();
+        } else if let Some(delay_ms) = pending_fade {
+            inner.last_tick = Some(now);
+            schedule_auto_hide_timer(delay_ms, &inner.fade_timer_active, window, cx);
         } else {
             inner.last_tick = None;
         }
@@ -506,6 +537,8 @@ pub struct VirtualList {
     on_reach_start: Option<(f32, EdgeCallback)>,
     on_reach_end: Option<(f32, EdgeCallback)>,
     chaining: Option<ScrollChaining>,
+    latching: Option<f64>,
+    thumb_renderer: Option<ThumbRenderer>,
     style: StyleRefinement,
 }
 
@@ -540,6 +573,8 @@ impl VirtualList {
             on_reach_start: None,
             on_reach_end: None,
             chaining: None,
+            latching: None,
+            thumb_renderer: None,
             style: StyleRefinement::default(),
         }
     }
@@ -728,6 +763,38 @@ impl VirtualList {
         self.chaining = Some(chaining);
         self
     }
+
+    /// Enables or disables Safari/macOS-style gesture scroll latching (default: `false`).
+    #[must_use]
+    pub const fn latching(mut self, enabled: bool) -> Self {
+        self.latching = if enabled {
+            Some(match self.latching {
+                Some(ms) => ms,
+                None => 200.0,
+            })
+        } else {
+            None
+        };
+        self
+    }
+
+    /// Sets the idle timeout in milliseconds for gesture scroll latching and enables it.
+    #[must_use]
+    pub const fn latching_timeout_ms(mut self, timeout_ms: f64) -> Self {
+        self.latching = Some(timeout_ms);
+        self
+    }
+
+    /// Sets a custom renderer for the scrollbar thumb (e.g. custom gradients, grips, or
+    /// design-system thumbs).
+    #[must_use]
+    pub fn render_thumb<E: IntoElement>(
+        mut self,
+        renderer: impl Fn(ThumbRenderState) -> E + 'static,
+    ) -> Self {
+        self.thumb_renderer = Some(Rc::new(move |state| renderer(state).into_any_element()));
+        self
+    }
 }
 
 impl Styled for VirtualList {
@@ -737,14 +804,19 @@ impl Styled for VirtualList {
 }
 
 impl RenderOnce for VirtualList {
+    #[allow(clippy::too_many_lines)]
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         if let Some(chaining) = self.chaining {
             self.handle.inner.borrow_mut().state.set_chaining(chaining);
         }
 
-        let snap = self
-            .handle
-            .sync_and_tick(self.smooth, self.overscan, window);
+        let snap = self.handle.sync_and_tick(
+            self.smooth,
+            self.overscan,
+            self.theme.always_visible,
+            window,
+            cx,
+        );
         let smooth = self.smooth;
         let track_id = (self.id.clone(), "vtrack");
 
@@ -778,7 +850,8 @@ impl RenderOnce for VirtualList {
         let key_handle = self.handle.clone();
         let move_handle = self.handle.clone();
         let up_handle = self.handle.clone();
-        let up_out_handle = self.handle.clone();
+        let up_fast_handle = self.handle.clone();
+        let latching = self.latching;
 
         let mut outer = div();
         *outer.style() = self.style;
@@ -791,10 +864,11 @@ impl RenderOnce for VirtualList {
 
         if let Some(focus) = self.focus_handle {
             let focus_for_key = focus.clone();
+            let snap_mode = self.snap;
             wrapper = wrapper
                 .track_focus(&focus)
                 .on_key_down(move |event, window, cx| {
-                    if handle_virtual_key(&key_handle, &focus_for_key, event, window) {
+                    if handle_virtual_key(&key_handle, &focus_for_key, snap_mode, event, window) {
                         cx.stop_propagation();
                     }
                 });
@@ -802,22 +876,31 @@ impl RenderOnce for VirtualList {
 
         let mut wrapper = wrapper
             .on_scroll_wheel(move |event, window, cx| {
-                if handle_virtual_wheel(&wheel_handle, smooth, event, window) {
+                if handle_virtual_wheel(&wheel_handle, smooth, latching, event, window) {
                     cx.stop_propagation();
                 }
             })
-            .on_mouse_move(move |event, window, _cx| {
-                handle_vdrag_move(&move_handle, event, window);
-            })
             .on_mouse_up(MouseButton::Left, move |_event, window, _cx| {
-                handle_vdrag_end(&up_handle, window);
-            })
-            .on_mouse_up_out(MouseButton::Left, move |_event, window, _cx| {
-                handle_vdrag_end(&up_out_handle, window);
+                handle_vdrag_end(&up_fast_handle, window);
             })
             .child(build_viewport_probe(&self.handle))
             .children(rendered_rows)
             .children(sticky_element);
+
+        if latching.is_some() {
+            wrapper = wrapper.on_mouse_move(|event, window, _cx| {
+                latch_note_pointer_move(
+                    window.window_handle().window_id(),
+                    (f32::from(event.position.x), f32::from(event.position.y)),
+                );
+            });
+        }
+        if snap.dragging {
+            wrapper = wrapper.child(build_window_drag_capture(
+                move |event, window| handle_vdrag_move(&move_handle, event, window),
+                move |window| handle_vdrag_end(&up_handle, window),
+            ));
+        }
 
         if self.scroll_shadows && snap.geom.is_scrollable() {
             wrapper = attach_virtual_shadows(
@@ -843,6 +926,7 @@ impl RenderOnce for VirtualList {
                 self.track_click,
                 &self.markers,
                 badge_text,
+                self.thumb_renderer.as_ref(),
             ));
         }
 
@@ -894,9 +978,21 @@ fn render_virtual_rows(
 fn handle_virtual_wheel(
     handle: &VirtualListHandle,
     smooth: bool,
+    latching: Option<f64>,
     event: &gpui::ScrollWheelEvent,
     window: &mut Window,
 ) -> bool {
+    if let Some(timeout_ms) = latching {
+        let latch_id = handle.inner.borrow().latch_id;
+        if !latch_should_handle(
+            window.window_handle().window_id(),
+            latch_id,
+            timeout_ms,
+            (f32::from(event.position.x), f32::from(event.position.y)),
+        ) {
+            return false;
+        }
+    }
     if matches!(event.touch_phase, gpui::TouchPhase::Started) {
         handle.inner.borrow_mut().state.settle_scroll();
         window.refresh();
@@ -985,6 +1081,7 @@ fn resolve_sticky_header(
 fn handle_virtual_key(
     handle: &VirtualListHandle,
     focus: &FocusHandle,
+    snap_mode: Option<ScrollSnap>,
     event: &gpui::KeyDownEvent,
     window: &mut Window,
 ) -> bool {
@@ -1003,10 +1100,50 @@ fn handle_virtual_key(
         .map_or(600.0, |b| f32::from(b.size.height).max(1.0));
     match key {
         "up" => {
-            inner.state.on_wheel(WheelDelta::Lines(-1.0));
+            if let Some(mode) = snap_mode
+                && !inner.metrics.is_empty()
+            {
+                let cur = inner.state.offset();
+                let probe = match mode {
+                    ScrollSnap::Start => cur,
+                    ScrollSnap::Center => cur + vh * 0.5,
+                    ScrollSnap::End => cur + vh,
+                };
+                let cur_ix = inner.metrics.index_at_offset(probe);
+                let prev_ix = cur_ix.saturating_sub(1);
+                let align = match mode {
+                    ScrollSnap::Start => ScrollAlign::Start,
+                    ScrollSnap::Center => ScrollAlign::Center,
+                    ScrollSnap::End => ScrollAlign::End,
+                };
+                let target = inner.metrics.offset_for_index(prev_ix, cur, vh, align);
+                inner.state.scroll_to(target);
+            } else {
+                inner.state.on_wheel(WheelDelta::Lines(-1.0));
+            }
         }
         "down" => {
-            inner.state.on_wheel(WheelDelta::Lines(1.0));
+            if let Some(mode) = snap_mode
+                && !inner.metrics.is_empty()
+            {
+                let cur = inner.state.offset();
+                let probe = match mode {
+                    ScrollSnap::Start => cur,
+                    ScrollSnap::Center => cur + vh * 0.5,
+                    ScrollSnap::End => cur + vh,
+                };
+                let cur_ix = inner.metrics.index_at_offset(probe);
+                let next_ix = (cur_ix + 1).min(inner.metrics.len() - 1);
+                let align = match mode {
+                    ScrollSnap::Start => ScrollAlign::Start,
+                    ScrollSnap::Center => ScrollAlign::Center,
+                    ScrollSnap::End => ScrollAlign::End,
+                };
+                let target = inner.metrics.offset_for_index(next_ix, cur, vh, align);
+                inner.state.scroll_to(target);
+            } else {
+                inner.state.on_wheel(WheelDelta::Lines(1.0));
+            }
         }
         "pageup" => {
             let target = inner.state.offset() - vh * 0.85;
@@ -1164,6 +1301,7 @@ fn handle_vdrag_end(handle: &VirtualListHandle, window: &mut Window) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_virtual_scrollbar(
     track_id: (ElementId, &'static str),
     handle: &VirtualListHandle,
@@ -1172,6 +1310,7 @@ fn build_virtual_scrollbar(
     track_click: TrackClickBehavior,
     markers: &[ScrollbarMarker],
     badge_text: Option<SharedString>,
+    thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
     let effective_opacity = if theme.always_visible {
         1.0
@@ -1264,16 +1403,21 @@ fn build_virtual_scrollbar(
         })
         .children(marker_elements)
         .children(badge_text.map(|label| build_drag_badge(label, snap.geom, track_h, theme)))
-        .child(
-            div()
-                .absolute()
-                .top(px(snap.geom.thumb_start))
-                .right(px(theme.margin_right))
-                .w(px(thumb_w))
-                .h(px(snap.geom.thumb_length))
-                .rounded(px(theme.border_radius))
-                .bg(thumb_color),
-        )
+        .child(render_thumb_element(
+            ThumbRenderState {
+                is_vertical: true,
+                thumb_length: snap.geom.thumb_length,
+                thickness: thumb_w,
+                opacity: effective_opacity,
+                hover_progress: snap.hover_progress,
+                hovered: snap.hovered,
+                dragging: snap.dragging,
+                theme,
+            },
+            snap.geom.thumb_start,
+            thumb_color,
+            thumb_renderer,
+        ))
 }
 
 fn build_track_markers(

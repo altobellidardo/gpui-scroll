@@ -173,7 +173,13 @@ impl ScrollPhysics {
         }
         let clamped = offset.clamp(0.0, self.max_offset);
         self.target = clamped;
-        if (clamped - self.current).abs() <= f64::from(self.config.stop_epsilon)
+        let eps = if self.config.stop_epsilon.is_finite() {
+            f64::from(self.config.stop_epsilon.max(0.0))
+        } else {
+            0.2
+        };
+        if (clamped - self.current).abs() <= eps
+            || !self.config.programmatic_duration_secs.is_finite()
             || self.config.programmatic_duration_secs <= 0.0
         {
             self.current = clamped;
@@ -254,9 +260,18 @@ impl ScrollPhysics {
             return self.is_animating();
         }
         let dt = dt_secs.max(0.0);
-        let eps = f64::from(self.config.stop_epsilon);
+        let eps = if self.config.stop_epsilon.is_finite() {
+            f64::from(self.config.stop_epsilon.max(0.0))
+        } else {
+            0.2
+        };
 
         if let Some(mut tween) = self.tween {
+            if !tween.duration.is_finite() || tween.duration <= 0.0 {
+                self.current = self.target;
+                self.tween = None;
+                return false;
+            }
             tween.elapsed += dt;
             let t = f64::from((tween.elapsed / tween.duration).clamp(0.0, 1.0));
             let inv = 1.0 - t;
@@ -278,7 +293,9 @@ impl ScrollPhysics {
             return false;
         }
 
-        if self.config.smoothing_half_life_secs <= 0.0 {
+        if !self.config.smoothing_half_life_secs.is_finite()
+            || self.config.smoothing_half_life_secs <= 0.0
+        {
             self.current = self.target;
             return false;
         }
@@ -463,5 +480,24 @@ mod tests {
 
         while p.step(1.0 / 120.0) {}
         assert!((p.current_f64() - 50_000_000.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn non_finite_config_values_do_not_poison_or_loop() {
+        let mut p = ScrollPhysics::new(SmoothScrollConfig {
+            smoothing_half_life_secs: f32::NAN,
+            programmatic_duration_secs: f32::NAN,
+            stop_epsilon: f32::NAN,
+            ..SmoothScrollConfig::default()
+        });
+        p.set_max_offset(1_000.0);
+        p.scroll_to(400.0);
+        assert!(!p.step(1.0 / 120.0));
+        assert!(p.current().is_finite());
+        assert!((p.current() - 400.0).abs() < 1e-3);
+
+        p.apply_wheel(WheelDelta::Pixels(50.0));
+        assert!(!p.step(1.0 / 120.0));
+        assert!(p.current().is_finite());
     }
 }

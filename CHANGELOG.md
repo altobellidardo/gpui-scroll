@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `gpui_ext` / `gpui_virtual` / `gpui_native`: Window-level pointer capture while dragging a scrollbar thumb so drags stay smooth even when the cursor leaves narrow sidebars.
+- `gpui_ext` / `gpui_virtual` / `gpui_native`: Custom scrollbar thumb renderer (`.render_thumb(|state: ThumbRenderState| ...)`) for custom gradients, grips, or design-system thumbs.
+- `gpui_ext` / `gpui_virtual`: Wired Safari/macOS-style gesture scroll latching via `.latching(true)` and `.latching_timeout_ms(...)` with automatic release on intentional pointer movement.
+- `scrollbar` / `state`: `ScrollbarVisibility::pending_fade_delay_ms`, `ScrollState::pending_fade_delay_ms`, and `ScrollState::tick_with_visibility_dt` for zero-frame idle auto-hide scheduling.
+
+### Changed
+- `virtual_list`: Optimized `VirtualMetrics::resize` from `O(n)` full Fenwick rebuild to `O(1)` amortized per appended item and `O(log n)` on shrink — streaming appends on 1M-row lists now take nanoseconds instead of milliseconds.
+- `gpui_ext` / `gpui_virtual` / `gpui_native`: Timer-backed `auto_hide_delay_ms` scheduling via `window.spawn` background timers — 0% CPU/GPU frames during the idle wait before fade-out.
+
+### Fixed
+- `state` / `gpui_virtual`: Prevented `StickToBottom` from yanking the viewport during active thumb drags (`!visibility.is_dragging()`), and shifted `drag_start_offset` on `prepend_items` while dragging so drags stay 1:1.
+- `gpui_ext` / `gpui_virtual`: Scoped global `ScrollLatching` pointer tracking by `gpui::WindowId` so switching between multi-window GPUI views never blocks wheel input across windows.
+- `gpui_virtual`: Fixed `ArrowUp` / `ArrowDown` getting snapped back to the same item when `ScrollSnap` is active on items taller than 96px (keys now step by one snapped item).
+- `virtual_list`: Released retained heap capacity in `VirtualMetrics::resize` on large shrinks (>4× from >4096 items, preventing ~12 MB retention when shrinking a 1M-row list to 10 items).
+- `gpui_ext`: Fixed `from_gpui_scroll_delta_x` on `Shift + Wheel` when a trackpad emits tiny horizontal noise (`|x| < |y|`) while preserving macOS native `Shift + Wheel` horizontal deltas.
+- `gpui_virtual`: Fixed `VirtualListHandle::prepend_items` not anchoring when resting at `offset == 0.0` (the upward infinite-scroll trigger case) by anchoring strictly before index 0 (`-1.0`).
+- `gpui_ext`: Fixed `geometry_with_corner_gap` subtracting `2 * track_padding` twice in 2D `ScrollAxis::Both` scrollbars.
+- `virtual_list`: Fixed `snap_offset` missing closer `ix - 1` snap targets on variable-height lists, and guarded `visible_range` and `offset_for_index` against `NaN` viewport/offset inputs.
+- `physics`: Guarded `ScrollPhysics::scroll_to_f64` and `step` against non-finite `SmoothScrollConfig` fields to prevent `NaN` poisoning or infinite tween loops.
+- `gpui_ext` / `gpui_virtual` / `gpui_native`: Added same-frame `on_mouse_up` fallback alongside window-level drag capture so fast (<8ms) clicks on a scrollbar thumb release immediately.
+- `state` / `gpui_ext`: Added `ScrollLatching::set_timeout_ms` and wired custom `.latching_timeout_ms(...)` values into the global latch controller.
+
 ## [0.5.2] - 2026-12-03
 
 ### Added

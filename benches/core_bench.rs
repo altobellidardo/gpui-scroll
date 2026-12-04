@@ -103,6 +103,15 @@ fn bench_virtual_metrics(c: &mut Criterion) {
                 });
             },
         );
+
+        let mut grow_metrics = metrics.clone();
+        group.bench_with_input(BenchmarkId::new("resize_append_1", n), &n, |b, &count| {
+            b.iter(|| {
+                grow_metrics.resize(count + 1);
+                grow_metrics.resize(count);
+                black_box(grow_metrics.total_height())
+            });
+        });
     }
 
     group.finish();
