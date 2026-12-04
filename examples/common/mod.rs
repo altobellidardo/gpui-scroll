@@ -171,7 +171,11 @@ pub fn segment_item<V: 'static>(
         .rounded_full()
         .text_xs()
         .cursor_pointer()
-        .bg(if active { bg_surface_hover() } else { bg_inset() })
+        .bg(if active {
+            bg_surface_hover()
+        } else {
+            bg_inset()
+        })
         .text_color(if active { text_primary() } else { text_muted() })
         .hover(move |s| {
             if active {

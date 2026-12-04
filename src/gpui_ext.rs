@@ -995,7 +995,12 @@ impl RenderOnce for ScrollArea {
         // inside a `flex_row` viewport lets wide children expand past 100% so GPUI computes a
         // non-zero `max_offset().width`; `min_h_full()` keeps empty space catching wheel events.
         let content_interceptor = (if axis.allows_x() {
-            div().flex().flex_col().flex_shrink_0().min_w_full().min_h_full()
+            div()
+                .flex()
+                .flex_col()
+                .flex_shrink_0()
+                .min_w_full()
+                .min_h_full()
         } else {
             div().w_full().min_h_full()
         })
@@ -1008,7 +1013,11 @@ impl RenderOnce for ScrollArea {
 
         let show_y = self.overlay_scrollbar && axis.allows_y() && snap.y.geom.is_scrollable();
         let show_x = self.overlay_scrollbar && axis.allows_x() && snap.x.geom.is_scrollable();
-        let corner_gap = if show_y && show_x { theme.track_hit_width } else { 0.0 };
+        let corner_gap = if show_y && show_x {
+            theme.track_hit_width
+        } else {
+            0.0
+        };
         self.handle.inner.borrow_mut().corner_gap = corner_gap;
 
         let mut inner_viewport = div().id(self.id).size_full().track_scroll(&gpui_handle);
@@ -1022,8 +1031,16 @@ impl RenderOnce for ScrollArea {
         }
         inner_viewport = match axis {
             ScrollAxis::Vertical => inner_viewport.overflow_y_scroll(),
-            ScrollAxis::Horizontal => inner_viewport.flex().flex_row().items_start().overflow_x_scroll(),
-            ScrollAxis::Both => inner_viewport.flex().flex_row().items_start().overflow_scroll(),
+            ScrollAxis::Horizontal => inner_viewport
+                .flex()
+                .flex_row()
+                .items_start()
+                .overflow_x_scroll(),
+            ScrollAxis::Both => inner_viewport
+                .flex()
+                .flex_row()
+                .items_start()
+                .overflow_scroll(),
         };
         let inner_viewport = inner_viewport.child(content_interceptor);
 
