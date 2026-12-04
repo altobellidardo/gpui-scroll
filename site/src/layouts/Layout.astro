@@ -1,5 +1,6 @@
 ---
 import '../styles/global.css';
+import { CRATE_VERSION } from '../lib/version';
 
 interface Props {
   title: string;
@@ -136,7 +137,7 @@ const ogImageUrl = new URL('/og-image.png', siteOrigin).toString();
             rel="noreferrer"
             class="rounded-full border border-[var(--border-hairline)] bg-surface px-2.5 py-1 font-mono text-[11px] text-ink-secondary transition-colors hover:border-[var(--border-strong)] hover:text-ink"
           >
-            v0.5.2
+            v{CRATE_VERSION}
           </a>
           <a
             href="https://github.com/altobellidardo/gpui-scroll"

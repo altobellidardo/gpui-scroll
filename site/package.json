@@ -8,6 +8,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "build:wasm": "cargo build --manifest-path wasm/Cargo.toml --target wasm32-unknown-unknown --release && cp wasm/target/wasm32-unknown-unknown/release/gpui_scroll_wasm.wasm public/wasm/gpui_scroll_wasm.wasm",
+    "build:og": "node scripts/generate-og.mjs",
     "preview": "astro preview",
     "astro": "astro"
   },

@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import { Content, getHeadings } from '../../../docs/GUIDE.md';
+import { CRATE_VERSION } from '../lib/version';
 
 const headings = getHeadings().filter((h) => h.depth === 2);
 ---
@@ -14,7 +15,7 @@ const headings = getHeadings().filter((h) => h.depth === 2);
     <aside class="flex flex-col gap-4 lg:sticky lg:top-8 lg:col-span-3">
       <div class="flex flex-col gap-1 border-b border-[var(--border-hairline)] pb-4">
         <span class="font-display text-sm font-medium text-ink">On this page</span>
-        <span class="text-xs text-ink-muted">v0.5.2 cookbook</span>
+        <span class="text-xs text-ink-muted">v{CRATE_VERSION} cookbook</span>
       </div>
 
       <nav class="flex flex-col gap-1 text-xs" aria-label="Guide sections">

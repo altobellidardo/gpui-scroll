@@ -2,6 +2,7 @@
 import { Code } from 'astro:components';
 import Layout from '../layouts/Layout.astro';
 import ScrollbarPlayground from '../components/ScrollbarPlayground.astro';
+import { CRATE_VERSION } from '../lib/version';
 
 const nativeSnippet = `use gpui_scroll::{ScrollableExt, ScrollbarLayout, TrackClickBehavior};
 
@@ -230,7 +231,7 @@ const skillGuardrails = [
             Built for real desktop viewports
           </h2>
           <p class="max-w-[60ch] text-sm leading-relaxed text-ink-secondary">
-            Six primitives covering native GPUI handles, 1M-row virtualized feeds, and headless WASM builds in v0.5.2.
+            Six primitives covering native GPUI handles, 1M-row virtualized feeds, and headless WASM builds in v{CRATE_VERSION}.
           </p>
         </div>
         <a
