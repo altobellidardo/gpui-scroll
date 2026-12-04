@@ -4,6 +4,7 @@
 
 **Batteries-included smooth scrolling, overlay scrollbars, and variable-height virtualization for [GPUI](https://www.gpui.rs/).**
 
+[![Live Demo](https://img.shields.io/badge/demo-live%20WASM-E87B35.svg)](https://gpui-scroll.altobellidardo.workers.dev)
 [![Crates.io](https://img.shields.io/crates/v/gpui-scroll.svg)](https://crates.io/crates/gpui-scroll)
 [![Docs.rs](https://docs.rs/gpui-scroll/badge.svg)](https://docs.rs/gpui-scroll)
 [![CI](https://github.com/altobellidardo/gpui-scroll/actions/workflows/ci.yml/badge.svg)](https://github.com/altobellidardo/gpui-scroll/actions/workflows/ci.yml)
@@ -11,7 +12,7 @@
 [![MSRV](https://img.shields.io/badge/MSRV-1.85-orange.svg)](https://www.rust-lang.org)
 [![Unsafe](https://img.shields.io/badge/unsafe-forbidden-brightgreen.svg)](src/lib.rs)
 
-[Why gpui-scroll?](#why-gpui-scroll) • [Quick Start](#quick-start) • [Usage Guide](docs/GUIDE.md) • [AI Agent Skill](skills/gpui-scroll/SKILL.md) • [Roadmap](ROADMAP.md) • [Contributing](CONTRIBUTING.md)
+[Live Website & WASM Demos](https://gpui-scroll.altobellidardo.workers.dev) • [Why gpui-scroll?](#why-gpui-scroll) • [Quick Start](#quick-start) • [Usage Guide](docs/GUIDE.md) • [AI Agent Skill](skills/gpui-scroll/SKILL.md) • [Roadmap](ROADMAP.md) • [Contributing](CONTRIBUTING.md)
 
 </div>
 

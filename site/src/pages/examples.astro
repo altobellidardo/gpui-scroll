@@ -1,0 +1,641 @@
+---
+import fs from 'node:fs';
+import path from 'node:path';
+import { Code } from 'astro:components';
+import Layout from '../layouts/Layout.astro';
+import ScrollbarPlayground from '../components/ScrollbarPlayground.astro';
+
+const examplesDir = path.resolve(process.cwd(), '..', 'examples');
+const readExample = (name: string) => {
+  try {
+    return fs.readFileSync(path.join(examplesDir, `${name}.rs`), 'utf-8');
+  } catch {
+    return `// See https://github.com/altobellidardo/gpui-scroll/blob/main/examples/${name}.rs`;
+  }
+};
+
+const sources = {
+  virtual_list: readExample('virtual_list'),
+  native_scrollbar: readExample('native_scrollbar'),
+  scroll_area: readExample('scroll_area'),
+  scroll_driven: readExample('scroll_driven'),
+};
+
+const tabs = [
+  { id: 'virtual_list', label: 'virtual_list (100k)', cmd: 'cargo run --example virtual_list --release' },
+  { id: 'native_scrollbar', label: 'native_scrollbar', cmd: 'cargo run --example native_scrollbar --release' },
+  { id: 'scroll_area', label: 'scroll_area (2D)', cmd: 'cargo run --example scroll_area --release' },
+  { id: 'scroll_driven', label: 'scroll_driven', cmd: 'cargo run --example scroll_driven --release' },
+] as const;
+
+const timelineCards = Array.from({ length: 14 }, (_, i) => ({
+  id: i + 1,
+  title: `ViewTimeline Card #${String(i + 1).padStart(2, '0')}`,
+  desc: 'Opacity & entry slide computed directly in Rust WASM via ViewTimeline::entry_exit_opacity().',
+}));
+---
+
+<Layout title="Interactive WASM Examples — gpui-scroll" active="examples">
+  <main class="enter flex flex-col gap-8">
+    <header class="flex flex-wrap items-end justify-between gap-4">
+      <div class="flex flex-col gap-2">
+        <h1 class="font-display text-3xl font-semibold tracking-[-0.025em] text-ink">
+          Interactive WASM Examples
+        </h1>
+        <p class="max-w-[60ch] text-sm text-ink-secondary">
+          Every demo below runs the real <code class="font-mono text-xs text-ink">gpui-scroll</code> Rust core compiled to WebAssembly (<span class="font-mono text-xs text-accent">47 KB</span>, 0 deps).
+        </p>
+      </div>
+
+      <div class="flex flex-wrap gap-1.5 text-xs" role="tablist">
+        {tabs.map((tab, idx) => (
+          <button
+            data-ex-tab={tab.id}
+            class:list={[
+              'ex-tab rounded-full border px-3.5 py-1.5 font-mono transition-colors cursor-pointer',
+              idx === 0
+                ? 'border-[var(--border-strong)] bg-surface text-ink'
+                : 'border-transparent text-ink-secondary hover:text-ink',
+            ]}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+    </header>
+
+    <!-- 1. VirtualList (100,000 variable-height rows in WASM Fenwick tree) -->
+    <section data-ex-panel="virtual_list" class="ex-panel flex flex-col gap-5">
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div class="flex flex-col gap-3.5 rounded-2xl border border-[var(--border-hairline)] bg-surface p-4 text-xs lg:col-span-7">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
+            <div class="flex items-center gap-2">
+              <span class="font-display text-[13px] font-medium text-ink">100,000 Variable-Height Rows</span>
+              <span class="rounded-full border border-[var(--border-hairline)] bg-well px-2 py-0.5 font-mono text-[10px] text-accent">
+                Fenwick O(log n)
+              </span>
+            </div>
+            <div class="flex items-center gap-1">
+              <button data-vl-jump="0" class="vl-jump rounded-full border border-[var(--border-hairline)] bg-well px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary transition-colors hover:border-[var(--border-strong)] hover:text-ink cursor-pointer">#0</button>
+              <button data-vl-jump="25000" class="vl-jump rounded-full border border-[var(--border-hairline)] bg-well px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary transition-colors hover:border-[var(--border-strong)] hover:text-ink cursor-pointer">#25k</button>
+              <button data-vl-jump="50000" class="vl-jump rounded-full border border-[var(--border-hairline)] bg-well px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary transition-colors hover:border-[var(--border-strong)] hover:text-ink cursor-pointer">#50k</button>
+              <button data-vl-jump="99999" class="vl-jump rounded-full border border-[var(--border-hairline)] bg-well px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary transition-colors hover:border-[var(--border-strong)] hover:text-ink cursor-pointer">#99,999</button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-ink-secondary tabular-nums">
+            <span>DOM nodes: <span id="vl-dom-count" class="text-signal">0</span> / 100,000</span>
+            <span>range: <span id="vl-range" class="text-ink">0..0</span></span>
+            <span>total_h: <span id="vl-total-h" class="text-ink">0</span>px</span>
+          </div>
+
+          <div class="relative flex h-[390px] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-well">
+            <div
+              id="vl-sticky"
+              class="pointer-events-none absolute top-0 right-3.5 left-0 z-10 flex h-[34px] items-center justify-between border-b border-[rgba(232,123,53,0.22)] bg-surface/95 px-3.5 font-mono text-[11px] text-accent"
+            >
+              <span>section::group_0000</span>
+              <span class="text-[10px] text-ink-muted">sticky</span>
+            </div>
+
+            <div id="vl-viewport" class="relative flex-1 overflow-hidden">
+              <div id="vl-rows" class="relative h-full w-full"></div>
+            </div>
+
+            <div id="vl-track" class="relative z-20 w-3.5 shrink-0 select-none bg-[rgba(245,242,236,0.02)]">
+              <div
+                id="vl-thumb"
+                class="absolute right-[3px] w-[6px] rounded-full bg-[rgba(245,242,236,0.32)] transition-[width,background-color] duration-150 hover:w-[9px] hover:bg-accent"
+                style="top: 2px; height: 28px;"
+              ></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-3.5 lg:col-span-5">
+          <div class="rounded-2xl border border-[var(--border-hairline)] bg-surface p-5 text-[13px] leading-relaxed text-ink-secondary">
+            <h2 class="mb-2 font-display text-[15px] font-medium text-ink">Running in WebAssembly</h2>
+            <p>
+              <code class="font-mono text-xs text-ink">VirtualMetrics::new(100_000, 44.0)</code> allocates a Fenwick tree in WASM with mixed row heights (34px, 44px, 60px, 84px). Every wheel frame ticks <code class="font-mono text-xs text-ink">ScrollState</code> and queries <code class="font-mono text-xs text-ink">visible_range()</code> in <span class="font-mono text-xs text-ink">O(log n)</span>, mounting ~12 DOM rows.
+            </p>
+          </div>
+          <Code code={tabs[0].cmd} lang="bash" theme="vesper" />
+          <details class="rounded-2xl border border-[var(--border-hairline)] bg-surface p-4 text-xs">
+            <summary class="cursor-pointer font-mono text-ink-secondary transition-colors hover:text-ink">
+              examples/virtual_list.rs
+            </summary>
+            <div class="mt-3 max-h-[360px] overflow-auto">
+              <Code code={sources.virtual_list} lang="rust" theme="vesper" />
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Native Scrollbar -->
+    <section data-ex-panel="native_scrollbar" class="ex-panel hidden flex-col gap-5">
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div class="lg:col-span-7">
+          <ScrollbarPlayground />
+        </div>
+        <div class="flex flex-col gap-3.5 lg:col-span-5">
+          <div class="rounded-2xl border border-[var(--border-hairline)] bg-surface p-5 text-[13px] leading-relaxed text-ink-secondary">
+            <h2 class="mb-2 font-display text-[15px] font-medium text-ink">One-Line Native Extension</h2>
+            <p>
+              Chain <code class="font-mono text-xs text-ink">.with_scrollbar("id", &amp;handle)</code> directly onto any GPUI <code class="font-mono text-xs text-ink">div()</code> or <code class="font-mono text-xs text-ink">uniform_list()</code>. Supports <code class="font-mono text-xs text-ink">Overlay</code> vs <code class="font-mono text-xs text-ink">Reserved</code> gutters and <code class="font-mono text-xs text-ink">Jump</code> vs <code class="font-mono text-xs text-ink">Page</code> track clicks.
+            </p>
+          </div>
+          <Code code={tabs[1].cmd} lang="bash" theme="vesper" />
+          <details class="rounded-2xl border border-[var(--border-hairline)] bg-surface p-4 text-xs">
+            <summary class="cursor-pointer font-mono text-ink-secondary transition-colors hover:text-ink">
+              examples/native_scrollbar.rs
+            </summary>
+            <div class="mt-3 max-h-[360px] overflow-auto">
+              <Code code={sources.native_scrollbar} lang="rust" theme="vesper" />
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. ScrollArea 2D + Corner Gap -->
+    <section data-ex-panel="scroll_area" class="ex-panel hidden flex-col gap-5">
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div class="flex flex-col gap-3.5 rounded-2xl border border-[var(--border-hairline)] bg-surface p-4 text-xs lg:col-span-7">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
+            <div class="flex items-center gap-2">
+              <span class="font-display text-[13px] font-medium text-ink">2D ScrollArea + Corner Gap</span>
+              <span class="rounded-full border border-[var(--border-hairline)] bg-well px-2 py-0.5 font-mono text-[10px] text-accent">
+                Shift+Wheel = X
+              </span>
+            </div>
+            <div class="flex items-center gap-3 font-mono text-[11px] text-ink-secondary tabular-nums">
+              <span>x=<span id="s2d-x" class="text-ink">0</span>px</span>
+              <span>y=<span id="s2d-y" class="text-ink">0</span>px</span>
+            </div>
+          </div>
+
+          <div class="relative h-[390px] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-well">
+            <div id="s2d-viewport" class="absolute inset-0 right-3.5 bottom-3.5 overflow-hidden">
+              <div
+                id="s2d-canvas"
+                class="grid grid-cols-12 gap-2 p-3 will-change-transform"
+                style="width: 1440px; height: 1120px;"
+              >
+                {Array.from({ length: 96 }, (_, i) => (
+                  <div class="flex flex-col justify-between rounded-lg border border-[var(--border-hairline)] bg-surface p-2.5 font-mono text-[11px]">
+                    <span class="text-accent">cell_{String(i + 1).padStart(2, '0')}</span>
+                    <span class="text-[10px] text-ink-muted">
+                      c{(i % 12) + 1} · r{Math.floor(i / 12) + 1}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div id="s2d-track-y" class="absolute top-0 right-0 bottom-3.5 w-3.5 select-none bg-[rgba(245,242,236,0.03)]">
+              <div id="s2d-thumb-y" class="absolute right-[3px] w-[6px] rounded-full bg-[rgba(245,242,236,0.32)] hover:bg-accent" style="top:2px;height:40px;"></div>
+            </div>
+
+            <div id="s2d-track-x" class="absolute right-3.5 bottom-0 left-0 h-3.5 select-none bg-[rgba(245,242,236,0.03)]">
+              <div id="s2d-thumb-x" class="absolute bottom-[3px] h-[6px] rounded-full bg-[rgba(245,242,236,0.32)] hover:bg-accent" style="left:2px;width:40px;"></div>
+            </div>
+
+            <div class="absolute right-0 bottom-0 h-3.5 w-3.5 border-t border-l border-[var(--border-hairline)] bg-surface" title="corner_gap"></div>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-3.5 lg:col-span-5">
+          <div class="rounded-2xl border border-[var(--border-hairline)] bg-surface p-5 text-[13px] leading-relaxed text-ink-secondary">
+            <h2 class="mb-2 font-display text-[15px] font-medium text-ink">Dual-Axis WASM Physics</h2>
+            <p>
+              Two independent <code class="font-mono text-xs text-ink">ScrollState</code> instances in WebAssembly drive X and Y with automatic <code class="font-mono text-xs text-ink">Shift+Wheel</code> horizontal mapping and a clean <code class="font-mono text-xs text-ink">corner_gap</code> so the thumbs never collide.
+            </p>
+          </div>
+          <Code code={tabs[2].cmd} lang="bash" theme="vesper" />
+          <details class="rounded-2xl border border-[var(--border-hairline)] bg-surface p-4 text-xs">
+            <summary class="cursor-pointer font-mono text-ink-secondary transition-colors hover:text-ink">
+              examples/scroll_area.rs
+            </summary>
+            <div class="mt-3 max-h-[360px] overflow-auto">
+              <Code code={sources.scroll_area} lang="rust" theme="vesper" />
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. ScrollDriven (ScrollTimeline + ViewTimeline) -->
+    <section data-ex-panel="scroll_driven" class="ex-panel hidden flex-col gap-5">
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div class="flex flex-col gap-3.5 rounded-2xl border border-[var(--border-hairline)] bg-surface p-4 text-xs lg:col-span-7">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
+            <span class="font-display text-[13px] font-medium text-ink">ScrollTimeline &amp; ViewTimeline</span>
+            <div class="flex items-center gap-3 text-[11px] text-ink-secondary">
+              <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                <input id="sd-reduced" type="checkbox" class="accent-[var(--color-accent)]" />
+                <span>prefers-reduced-motion</span>
+              </label>
+              <span class="font-mono tabular-nums">progress=<span id="sd-prog" class="text-accent">0%</span></span>
+            </div>
+          </div>
+
+          <div class="relative flex h-[390px] flex-col overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-well">
+            <div
+              id="sd-header"
+              class="relative z-10 flex shrink-0 flex-col justify-center border-b border-[var(--border-hairline)] bg-surface px-4"
+              style="height: 96px;"
+            >
+              <div id="sd-title" class="font-display font-medium text-ink" style="font-size: 16px;">Shrinking Hero Header</div>
+              <div id="sd-sub" class="font-mono text-[11px] text-ink-secondary">ScrollTimeline::map(0..180px, 96..44px)</div>
+              <div id="sd-bar" class="absolute right-0 bottom-0 left-0 h-[2px] origin-left bg-accent" style="transform: scaleX(0);"></div>
+            </div>
+
+            <div id="sd-viewport" class="relative flex-1 overflow-hidden">
+              <div id="sd-content" class="flex flex-col gap-2.5 p-3 will-change-transform">
+                {timelineCards.map((c) => (
+                  <div class="sd-card rounded-xl border border-[var(--border-hairline)] bg-surface p-3.5" style="height: 68px;">
+                    <div class="font-display text-xs font-medium text-ink">{c.title}</div>
+                    <div class="mt-1 text-[11px] text-ink-muted">{c.desc}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-3.5 lg:col-span-5">
+          <div class="rounded-2xl border border-[var(--border-hairline)] bg-surface p-5 text-[13px] leading-relaxed text-ink-secondary">
+            <h2 class="mb-2 font-display text-[15px] font-medium text-ink">0.52 ns Per-Item Timelines</h2>
+            <p>
+              Scroll inside the preview to watch <code class="font-mono text-xs text-ink">ScrollTimeline</code> collapse the header and <code class="font-mono text-xs text-ink">ViewTimeline</code> fade &amp; slide each card in WebAssembly. Toggle <code class="font-mono text-xs text-ink">prefers-reduced-motion</code> to verify accessible fallback.
+            </p>
+          </div>
+          <Code code={tabs[3].cmd} lang="bash" theme="vesper" />
+          <details class="rounded-2xl border border-[var(--border-hairline)] bg-surface p-4 text-xs">
+            <summary class="cursor-pointer font-mono text-ink-secondary transition-colors hover:text-ink">
+              examples/scroll_driven.rs
+            </summary>
+            <div class="mt-3 max-h-[360px] overflow-auto">
+              <Code code={sources.scroll_driven} lang="rust" theme="vesper" />
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+</Layout>
+
+<script>
+  import { loadGpuiScrollWasm } from '../lib/wasm';
+
+  const tabBtns = document.querySelectorAll('.ex-tab');
+  const panels = document.querySelectorAll('.ex-panel');
+  const onTabChangeCallbacks: Array<() => void> = [];
+
+  tabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-ex-tab');
+      tabBtns.forEach((b) => {
+        b.classList.remove('border-[var(--border-strong)]', 'bg-surface', 'text-ink');
+        b.classList.add('border-transparent', 'text-ink-secondary');
+      });
+      btn.classList.add('border-[var(--border-strong)]', 'bg-surface', 'text-ink');
+      btn.classList.remove('border-transparent', 'text-ink-secondary');
+
+      panels.forEach((p) => {
+        const active = p.getAttribute('data-ex-panel') === id;
+        p.classList.toggle('hidden', !active);
+        p.classList.toggle('flex', active);
+      });
+      onTabChangeCallbacks.forEach((cb) => cb());
+    });
+  });
+
+  loadGpuiScrollWasm().then((wasm) => {
+    // 1. VirtualList 100k demo
+    const vlViewport = document.getElementById('vl-viewport');
+    const vlRows = document.getElementById('vl-rows');
+    const vlTrack = document.getElementById('vl-track');
+    const vlThumb = document.getElementById('vl-thumb');
+    const vlSticky = document.getElementById('vl-sticky');
+    const vlDomCount = document.getElementById('vl-dom-count');
+    const vlRangeEl = document.getElementById('vl-range');
+    const vlTotalHEl = document.getElementById('vl-total-h');
+
+    if (vlViewport && vlRows && vlTrack && vlThumb) {
+      const COUNT = 100_000;
+      const vlistId = wasm.vlist_create(COUNT, 44.0);
+      const scrollId = wasm.scroll_create();
+      const totalH = wasm.vlist_total_height(vlistId);
+      if (vlTotalHEl) vlTotalHEl.textContent = Math.round(totalH).toLocaleString();
+
+      let rafId = 0;
+      let lastTime = 0;
+      let dragging = false;
+      let dragStartY = 0;
+      let dragStartOff = 0;
+
+      const syncVlBounds = () => {
+        const vh = vlViewport.clientHeight || 390;
+        wasm.scroll_update_bounds(scrollId, vh, totalH);
+      };
+
+      const renderVl = () => {
+        const vh = vlViewport.clientHeight || 390;
+        const offset = wasm.scroll_offset(scrollId);
+        const start = wasm.vlist_visible_start(vlistId, offset, vh, 2);
+        const end = wasm.vlist_visible_end(vlistId, offset, vh, 2);
+        const firstIx = wasm.vlist_index_at_offset(vlistId, offset);
+
+        const group = Math.floor(firstIx / 50);
+        if (vlSticky) {
+          vlSticky.firstElementChild!.textContent = `section::group_${String(group).padStart(4, '0')} (rows ${group * 50}..${group * 50 + 49})`;
+        }
+
+        const frag = document.createDocumentFragment();
+        for (let i = start; i < end; i++) {
+          const top = wasm.vlist_item_offset(vlistId, i) - offset;
+          const h = wasm.vlist_item_height(vlistId, i);
+          const row = document.createElement('div');
+          const isHeader = i % 50 === 0;
+          const isTall = i % 7 === 0 && !isHeader;
+          row.className = isHeader
+            ? 'absolute right-0 left-0 flex items-center justify-between border-b border-[rgba(232,123,53,0.18)] bg-[rgba(232,123,53,0.08)] px-3.5 font-mono text-[11px] text-accent'
+            : 'absolute right-0 left-0 flex items-center justify-between border-b border-[rgba(245,242,236,0.05)] px-3.5 font-mono text-[11px] text-ink-secondary';
+          row.style.transform = `translate3d(0, ${top.toFixed(1)}px, 0)`;
+          row.style.height = `${h}px`;
+          row.innerHTML = `<span>${
+            isHeader
+              ? `section::group_${String(Math.floor(i / 50)).padStart(4, '0')}`
+              : `row_${String(i).padStart(6, '0')} · ${isTall ? 'multiline payload · measured 84px' : `${h}px`}`
+          }</span><span class="text-[10px] text-ink-muted">${h}px</span>`;
+          frag.appendChild(row);
+        }
+        vlRows.replaceChildren(frag);
+
+        if (vlDomCount) vlDomCount.textContent = String(end - start);
+        if (vlRangeEl) vlRangeEl.textContent = `${start}..${end}`;
+
+        vlThumb.style.top = `${wasm.scroll_thumb_start(scrollId).toFixed(1)}px`;
+        vlThumb.style.height = `${wasm.scroll_thumb_length(scrollId).toFixed(1)}px`;
+      };
+
+      const stepVl = (now: number) => {
+        const dt = lastTime ? Math.min((now - lastTime) / 1000, 0.05) : 1 / 120;
+        lastTime = now;
+        const active = wasm.scroll_tick(scrollId, dt) !== 0;
+        renderVl();
+        if (active) {
+          rafId = requestAnimationFrame(stepVl);
+        } else {
+          rafId = 0;
+          lastTime = 0;
+        }
+      };
+
+      const wakeVl = () => {
+        if (!rafId) {
+          lastTime = 0;
+          rafId = requestAnimationFrame(stepVl);
+        }
+      };
+
+      vlViewport.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault();
+          syncVlBounds();
+          wasm.scroll_on_wheel_px(scrollId, e.deltaY);
+          wakeVl();
+        },
+        { passive: false },
+      );
+
+      vlThumb.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        dragging = true;
+        dragStartY = e.clientY;
+        dragStartOff = wasm.scroll_offset(scrollId);
+        vlThumb.setPointerCapture(e.pointerId);
+      });
+      vlThumb.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const delta = wasm.scroll_drag_delta(scrollId, e.clientY - dragStartY);
+        wasm.scroll_jump_to(scrollId, dragStartOff + delta);
+        renderVl();
+      });
+      vlThumb.addEventListener('pointerup', (e) => {
+        if (!dragging) return;
+        dragging = false;
+        vlThumb.releasePointerCapture(e.pointerId);
+      });
+
+      document.querySelectorAll('.vl-jump').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const ix = Number(btn.getAttribute('data-vl-jump') || 0);
+          syncVlBounds();
+          const target = wasm.vlist_offset_for_index(
+            vlistId,
+            ix,
+            wasm.scroll_offset(scrollId),
+            vlViewport.clientHeight || 390,
+          );
+          wasm.scroll_scroll_to(scrollId, target);
+          wakeVl();
+        });
+      });
+
+      syncVlBounds();
+      renderVl();
+      onTabChangeCallbacks.push(() => {
+        syncVlBounds();
+        renderVl();
+      });
+    }
+
+    // 3. ScrollArea 2D demo
+    const s2dVp = document.getElementById('s2d-viewport');
+    const s2dCanvas = document.getElementById('s2d-canvas');
+    const s2dThumbY = document.getElementById('s2d-thumb-y');
+    const s2dThumbX = document.getElementById('s2d-thumb-x');
+    const s2dXEl = document.getElementById('s2d-x');
+    const s2dYEl = document.getElementById('s2d-y');
+
+    if (s2dVp && s2dCanvas && s2dThumbY && s2dThumbX) {
+      const sx = wasm.scroll_create();
+      const sy = wasm.scroll_create();
+      let raf2d = 0;
+      let last2d = 0;
+
+      const sync2d = () => {
+        wasm.scroll_update_bounds(sx, s2dVp.clientWidth || 600, 1440);
+        wasm.scroll_update_bounds(sy, s2dVp.clientHeight || 376, 1120);
+      };
+
+      const render2d = () => {
+        const x = wasm.scroll_offset(sx);
+        const y = wasm.scroll_offset(sy);
+        s2dCanvas.style.transform = `translate3d(${-x.toFixed(1)}px, ${-y.toFixed(1)}px, 0)`;
+        s2dThumbX.style.left = `${wasm.scroll_thumb_start(sx).toFixed(1)}px`;
+        s2dThumbX.style.width = `${wasm.scroll_thumb_length(sx).toFixed(1)}px`;
+        s2dThumbY.style.top = `${wasm.scroll_thumb_start(sy).toFixed(1)}px`;
+        s2dThumbY.style.height = `${wasm.scroll_thumb_length(sy).toFixed(1)}px`;
+        if (s2dXEl) s2dXEl.textContent = String(Math.round(x));
+        if (s2dYEl) s2dYEl.textContent = String(Math.round(y));
+      };
+
+      const step2d = (now: number) => {
+        const dt = last2d ? Math.min((now - last2d) / 1000, 0.05) : 1 / 120;
+        last2d = now;
+        const ax = wasm.scroll_tick(sx, dt) !== 0;
+        const ay = wasm.scroll_tick(sy, dt) !== 0;
+        render2d();
+        if (ax || ay) {
+          raf2d = requestAnimationFrame(step2d);
+        } else {
+          raf2d = 0;
+          last2d = 0;
+        }
+      };
+
+      const wake2d = () => {
+        if (!raf2d) {
+          last2d = 0;
+          raf2d = requestAnimationFrame(step2d);
+        }
+      };
+
+      s2dVp.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault();
+          sync2d();
+          const dx = e.shiftKey && Math.abs(e.deltaX) < 0.1 ? e.deltaY : e.deltaX;
+          const dy = e.shiftKey && Math.abs(e.deltaX) < 0.1 ? 0 : e.deltaY;
+          if (dx !== 0) wasm.scroll_on_wheel_px(sx, dx);
+          if (dy !== 0) wasm.scroll_on_wheel_px(sy, dy);
+          wake2d();
+        },
+        { passive: false },
+      );
+
+      const bindDrag = (el: HTMLElement, axisId: number, horizontal: boolean) => {
+        let drag = false;
+        let startPos = 0;
+        let startOff = 0;
+        el.addEventListener('pointerdown', (e) => {
+          drag = true;
+          startPos = horizontal ? e.clientX : e.clientY;
+          startOff = wasm.scroll_offset(axisId);
+          el.setPointerCapture(e.pointerId);
+        });
+        el.addEventListener('pointermove', (e) => {
+          if (!drag) return;
+          const delta = wasm.scroll_drag_delta(axisId, (horizontal ? e.clientX : e.clientY) - startPos);
+          wasm.scroll_jump_to(axisId, startOff + delta);
+          render2d();
+        });
+        el.addEventListener('pointerup', (e) => {
+          if (!drag) return;
+          drag = false;
+          el.releasePointerCapture(e.pointerId);
+        });
+      };
+      bindDrag(s2dThumbX, sx, true);
+      bindDrag(s2dThumbY, sy, false);
+
+      onTabChangeCallbacks.push(() => {
+        sync2d();
+        render2d();
+      });
+    }
+
+    // 4. ScrollDriven demo
+    const sdVp = document.getElementById('sd-viewport');
+    const sdContent = document.getElementById('sd-content');
+    const sdHeader = document.getElementById('sd-header');
+    const sdTitle = document.getElementById('sd-title');
+    const sdSub = document.getElementById('sd-sub');
+    const sdBar = document.getElementById('sd-bar');
+    const sdProg = document.getElementById('sd-prog');
+    const sdReduced = document.getElementById('sd-reduced') as HTMLInputElement | null;
+    const sdCards = Array.from(document.querySelectorAll('.sd-card')) as HTMLElement[];
+
+    if (sdVp && sdContent && sdHeader && sdTitle && sdSub && sdBar) {
+      const sdScroll = wasm.scroll_create();
+      let rafSd = 0;
+      let lastSd = 0;
+
+      const syncSd = () => {
+        wasm.scroll_update_bounds(sdScroll, sdVp.clientHeight || 294, sdContent.scrollHeight || 1100);
+      };
+
+      const renderSd = () => {
+        const y = wasm.scroll_offset(sdScroll);
+        const maxY = wasm.scroll_max_offset(sdScroll);
+        const vh = sdVp.clientHeight || 294;
+        const reduced = sdReduced?.checked ? 1 : 0;
+
+        sdContent.style.transform = `translate3d(0, ${-y.toFixed(1)}px, 0)`;
+
+        const prog = wasm.timeline_progress(y, maxY, reduced);
+        sdBar.style.transform = `scaleX(${prog.toFixed(4)})`;
+        if (sdProg) sdProg.textContent = `${Math.round(prog * 100)}%`;
+
+        const headerH = wasm.timeline_map_px(y, maxY, 0, 180, 96, 44, reduced);
+        const titleSize = wasm.timeline_map_px(y, maxY, 0, 180, 16, 13, reduced);
+        const subOpacity = wasm.timeline_map_px(y, maxY, 0, 110, 1, 0, reduced);
+
+        sdHeader.style.height = `${headerH.toFixed(1)}px`;
+        sdTitle.style.fontSize = `${titleSize.toFixed(1)}px`;
+        sdSub.style.opacity = subOpacity.toFixed(2);
+
+        sdCards.forEach((card, i) => {
+          const itemTop = 12 + i * (68 + 10);
+          const op = wasm.view_entry_exit_opacity(itemTop, 68, y, vh, reduced);
+          const slideX = wasm.view_map_entry(itemTop, 68, y, vh, 24, 0, reduced);
+          card.style.opacity = Math.max(0.15, op).toFixed(2);
+          card.style.transform = `translate3d(${slideX.toFixed(1)}px, 0, 0)`;
+        });
+      };
+
+      const stepSd = (now: number) => {
+        const dt = lastSd ? Math.min((now - lastSd) / 1000, 0.05) : 1 / 120;
+        lastSd = now;
+        const active = wasm.scroll_tick(sdScroll, dt) !== 0;
+        renderSd();
+        if (active) {
+          rafSd = requestAnimationFrame(stepSd);
+        } else {
+          rafSd = 0;
+          lastSd = 0;
+        }
+      };
+
+      const wakeSd = () => {
+        if (!rafSd) {
+          lastSd = 0;
+          rafSd = requestAnimationFrame(stepSd);
+        }
+      };
+
+      sdVp.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault();
+          syncSd();
+          wasm.scroll_on_wheel_px(sdScroll, e.deltaY);
+          wakeSd();
+        },
+        { passive: false },
+      );
+
+      sdReduced?.addEventListener('change', renderSd);
+      onTabChangeCallbacks.push(() => {
+        syncSd();
+        renderSd();
+      });
+    }
+  });
+</script>

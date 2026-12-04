@@ -171,7 +171,7 @@ impl NativeScrollbarDemo {
                 .with_scrollbar("native-div-sb", &self.div_handle)
                 .size_full()
                 .scrollbar_w(6.0, 10.0)
-                .scrollbar_thumb(hsla(0.66, 0.85, 0.68, 0.72))
+                .scrollbar_thumb(hsla(0.065, 0.79, 0.56, 0.78))
                 .scrollbar_rounded(999.0)
                 .scrollbar_auto_hide(self.auto_hide)
                 .scrollbar_layout(self.layout)
@@ -184,6 +184,7 @@ impl NativeScrollbarDemo {
             range
                 .map(|ix| {
                     div()
+                        .w_full()
                         .flex()
                         .items_center()
                         .justify_between()
@@ -275,7 +276,15 @@ impl NativeScrollbarDemo {
             .scrollbar_auto_hide(self.auto_hide)
             .scrollbar_layout(self.layout)
             .track_click(self.track_click)
-            .child(div().flex().flex_col().gap_2().p_3().children(grid_rows));
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_2()
+                    .p_3()
+                    .children(grid_rows),
+            );
 
         panel_shell(
             "3 · 2D Scroll + Corner Gap",

@@ -1,0 +1,78 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const benchmarks = [
+  { name: 'ScrollState::tick + ScrollbarGeometry', time: '9.7 ns', pct: 8, note: '120–360Hz invariant (exp2)' },
+  { name: 'VirtualMetrics::visible_range (1M rows)', time: '50.9 ns', pct: 38, note: 'L1 sequential + O(log n)' },
+  { name: 'VirtualMetrics::active_sticky_header (1M)', time: '70.7 ns', pct: 54, note: '76x faster (O(log N + log K))' },
+  { name: 'ViewTimeline::entry_exit_opacity', time: '0.52 ns', pct: 2, note: '30x faster unified path' },
+  { name: 'VirtualMetrics::new (100k rows)', time: '87.3 µs', pct: 68, note: 'Sequential Fenwick fill' },
+];
+---
+
+<Layout title="Benchmarks & Architecture — gpui-scroll" active="benchmarks">
+  <main class="enter grid grid-cols-1 gap-12 lg:grid-cols-12">
+    <section class="flex flex-col gap-6 lg:col-span-7">
+      <header class="flex flex-col gap-2">
+        <h1 class="font-display text-3xl font-semibold tracking-[-0.025em] text-ink">
+          Criterion Benchmarks
+        </h1>
+        <p class="max-w-[60ch] text-sm leading-relaxed text-ink-secondary">
+          Measured on the headless pure-Rust core (<code class="font-mono text-xs text-ink">cargo bench --no-default-features</code>).
+          Total scroll overhead is <span class="font-mono text-xs text-ink">~130 ns / frame</span> out of an 8,333,333 ns budget at 120 FPS (&lt; 0.002%).
+        </p>
+      </header>
+
+      <div class="flex flex-col gap-4 rounded-2xl border border-[var(--border-hairline)] bg-surface p-6">
+        {benchmarks.map((b) => (
+          <div class="flex flex-col gap-1.5">
+            <div class="flex items-center justify-between gap-2 font-mono text-xs">
+              <span class="text-ink">{b.name}</span>
+              <span class="shrink-0 text-accent tabular-nums">{b.time}</span>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-well">
+                <div class="h-full rounded-full bg-accent/85" style={`width: ${b.pct}%`}></div>
+              </div>
+              <span class="w-48 shrink-0 text-right font-mono text-[11px] text-ink-muted">{b.note}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <aside class="flex flex-col gap-6 lg:col-span-5">
+      <div class="rounded-2xl border border-[var(--border-hairline)] bg-surface p-6 text-xs">
+        <h2 class="mb-3 font-display text-[15px] font-medium text-ink">Architecture</h2>
+        <pre class="overflow-x-auto font-mono text-[11px] leading-relaxed text-ink-secondary"><code>gpui-scroll
+├── physics      → f64 exp2 decay, ease_out_cubic
+├── scrollbar    → clamped thumb, drag, auto-hide
+├── virtual_list → Fenwick O(log n), snap, sticky
+├── state        → StickToBottom, chaining, edges
+├── timeline     → ScrollTimeline, ViewTimeline
+├── gpui_native  → ScrollableExt (.with_scrollbar)
+├── gpui_ext     → ScrollArea (1D/2D, themes)
+└── gpui_virtual → VirtualList (1M+ rows)</code></pre>
+      </div>
+
+      <dl class="grid grid-cols-2 gap-3 text-xs">
+        <div class="rounded-xl border border-[var(--border-hairline)] bg-surface p-4">
+          <dt class="text-ink-muted">Safety</dt>
+          <dd class="mt-1 font-mono text-ink">#![forbid(unsafe_code)]</dd>
+        </div>
+        <div class="rounded-xl border border-[var(--border-hairline)] bg-surface p-4">
+          <dt class="text-ink-muted">Headless Core</dt>
+          <dd class="mt-1 font-mono text-ink">0 deps · 47 KB WASM</dd>
+        </div>
+        <div class="rounded-xl border border-[var(--border-hairline)] bg-surface p-4">
+          <dt class="text-ink-muted">Test Suite</dt>
+          <dd class="mt-1 font-mono text-ink">31 unit + 6 doctests</dd>
+        </div>
+        <div class="rounded-xl border border-[var(--border-hairline)] bg-surface p-4">
+          <dt class="text-ink-muted">Platforms</dt>
+          <dd class="mt-1 font-mono text-ink">Win · macOS · Linux</dd>
+        </div>
+      </dl>
+    </aside>
+  </main>
+</Layout>

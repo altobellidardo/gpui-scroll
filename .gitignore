@@ -7,3 +7,7 @@ Thumbs.db
 .idea/
 .vscode/
 docs/launch-playbook.md
+site/node_modules/
+site/dist/
+site/.astro/
+site/wasm/target/

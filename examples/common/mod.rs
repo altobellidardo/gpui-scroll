@@ -1,7 +1,7 @@
 //! Shared design system for `gpui-scroll` desktop showcase examples.
 //!
-//! Keeps palette, typography hierarchy, segmented controls, and hairline borders
-//! cohesive across `scroll_area`, `virtual_list`, and `scroll_driven`.
+//! Implements the **Warm Graphite & Signal Amber** dark-only palette from `DESIGN.md`
+//! across `native_scrollbar`, `scroll_area`, `virtual_list`, and `scroll_driven`.
 
 #![allow(dead_code)]
 
@@ -10,59 +10,59 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, hsla, px, rgb,
 };
 
-// Surface hierarchy (Obsidian dark theme)
+// Surface hierarchy (Warm Graphite dark-only theme — DESIGN.md)
 pub fn bg_canvas() -> Rgba {
-    rgb(0x0a_0b_0f)
+    rgb(0x0c_0c_0b)
 }
 pub fn bg_toolbar() -> Hsla {
-    hsla(0.64, 0.20, 0.06, 0.94)
+    hsla(0.08, 0.08, 0.06, 0.94)
 }
 pub fn bg_surface() -> Rgba {
-    rgb(0x12_14_1d)
+    rgb(0x14_13_11)
 }
 pub fn bg_surface_hover() -> Rgba {
-    rgb(0x17_1a_26)
+    rgb(0x1c_1a_17)
 }
 pub fn bg_inset() -> Rgba {
-    rgb(0x000d_0f16)
+    rgb(0x09_09_08)
 }
 
-// Borders
+// Borders (warm hairlines)
 pub fn border_subtle() -> Rgba {
-    rgb(0x1f_24_33)
+    rgb(0x23_21_1e)
 }
 pub fn border_strong() -> Rgba {
-    rgb(0x2e_36_4d)
+    rgb(0x36_32_2d)
 }
 
-// Text hierarchy
+// Text hierarchy (warm alabaster & taupe)
 pub fn text_primary() -> Rgba {
-    rgb(0xf4_f6_fb)
+    rgb(0xf5_f2_ec)
 }
 pub fn text_secondary() -> Rgba {
-    rgb(0x94_a0_b8)
+    rgb(0xa6_9f_95)
 }
 pub fn text_muted() -> Rgba {
-    rgb(0x5e_68_80)
+    rgb(0x70_6a_61)
 }
 
-// Accent & semantics
+// Accent & semantics (Signal Amber + Instrument Sage)
 pub fn accent() -> Rgba {
-    rgb(0x63_66_f1)
+    rgb(0xe8_7b_35)
 }
 pub fn accent_soft() -> Hsla {
-    hsla(0.66, 0.84, 0.65, 0.16)
+    hsla(0.065, 0.79, 0.56, 0.16)
 }
 pub fn accent_text() -> Rgba {
-    rgb(0xa5_b4_fc)
+    rgb(0xf2_9e_63)
 }
 pub fn emerald() -> Rgba {
-    rgb(0x10_b9_81)
+    rgb(0x52_b7_88)
 }
 
 /// Edge shadow color matched to `bg_canvas()` for seamless content fade-out.
 pub fn canvas_shadow() -> Hsla {
-    hsla(0.64, 0.25, 0.04, 0.96)
+    hsla(0.08, 0.08, 0.045, 0.96)
 }
 
 /// Consistent brand lockup shown on the left side of every example toolbar.
@@ -110,7 +110,7 @@ pub fn segmented_group() -> gpui::Div {
         .items_center()
         .gap_0p5()
         .p_0p5()
-        .rounded_lg()
+        .rounded_full()
         .bg(bg_inset())
         .border_1()
         .border_color(border_subtle())
@@ -126,27 +126,29 @@ pub fn control_button<V: 'static>(
 ) -> impl IntoElement {
     div()
         .id(id)
-        .px_2p5()
+        .px_3()
         .py_1()
-        .rounded_md()
+        .rounded_full()
         .text_xs()
         .cursor_pointer()
-        .bg(if active { accent() } else { rgb(0x18_1c_28) })
+        .bg(if active { accent() } else { bg_surface() })
         .border_1()
         .border_color(if active { accent() } else { border_subtle() })
         .text_color(if active {
-            rgb(0xff_ff_ff)
+            rgb(0x12_0d_09)
         } else {
             text_secondary()
         })
         .hover(move |s| {
             if active {
-                s.bg(rgb(0x73_76_f5))
+                s.bg(rgb(0xf2_8d_4b))
             } else {
-                s.bg(rgb(0x22_27_38)).text_color(text_primary())
+                s.bg(bg_surface_hover())
+                    .border_color(border_strong())
+                    .text_color(text_primary())
             }
         })
-        .active(|s| s.opacity(0.82))
+        .active(|s| s.opacity(0.84))
         .on_click(cx.listener(move |this, _, window, cx| {
             on_click(this, window, cx);
             cx.notify();
@@ -166,10 +168,10 @@ pub fn segment_item<V: 'static>(
         .id(id)
         .px_2p5()
         .py_0p5()
-        .rounded_md()
+        .rounded_full()
         .text_xs()
         .cursor_pointer()
-        .bg(if active { rgb(0x23_28_3b) } else { bg_inset() })
+        .bg(if active { bg_surface_hover() } else { bg_inset() })
         .text_color(if active { text_primary() } else { text_muted() })
         .hover(move |s| {
             if active {
@@ -178,7 +180,7 @@ pub fn segment_item<V: 'static>(
                 s.text_color(text_secondary())
             }
         })
-        .active(|s| s.opacity(0.82))
+        .active(|s| s.opacity(0.84))
         .on_click(cx.listener(move |this, _, window, cx| {
             on_click(this, window, cx);
             cx.notify();

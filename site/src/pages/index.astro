@@ -1,0 +1,478 @@
+---
+import { Code } from 'astro:components';
+import Layout from '../layouts/Layout.astro';
+import ScrollbarPlayground from '../components/ScrollbarPlayground.astro';
+
+const nativeSnippet = `use gpui_scroll::{ScrollableExt, ScrollbarLayout, TrackClickBehavior};
+
+div()
+    .id("feed")
+    .size_full()
+    .overflow_y_scroll()
+    .track_scroll(&self.scroll_handle)
+    .children(rows)
+    .with_scrollbar("feed-sb", &self.scroll_handle)
+    .scrollbar_layout(ScrollbarLayout::Reserved)
+    .track_click(TrackClickBehavior::Page)`;
+
+const virtualSnippet = `use gpui_scroll::{ScrollSnap, StickToBottom, VirtualListHandle, virtual_list};
+
+let list = VirtualListHandle::new(1_000_000, 56.0)
+    .with_stick_to_bottom(StickToBottom::enabled(24.0));
+
+virtual_list("logs", &self.list, |ix, _window, _cx| render_row(ix))
+    .flex_1()
+    .sticky_headers(vec![0, 50, 120])
+    .snap(ScrollSnap::Start)
+    .drag_badge(|top_ix| format!("Row #{}", top_ix + 1).into())`;
+
+const timelineSnippet = `use gpui_scroll::{Easing, ScrollRange, ViewRange};
+
+let tl = self.scroll.timeline().with_reduced_motion(reduced);
+let header_h = tl.map(&ScrollRange::Pixels(0.0..180.0), 128.0..52.0, Easing::EaseOutCubic);
+
+let vtl = self.list.view_timeline(ix).with_reduced_motion(reduced);
+let opacity = vtl.entry_exit_opacity(Easing::EaseOutCubic);`;
+
+const features = [
+  {
+    title: 'One-line native scrollbars',
+    metric: 'ScrollableExt',
+    body: 'Chain .with_scrollbar() directly on gpui::ScrollHandle or UniformListScrollHandle with zero extra view state. Supports Overlay or Reserved gutters, Jump or Page track clicks, and 2D corner gaps.',
+  },
+  {
+    title: '1M+ variable-height rows',
+    metric: '50.9 ns',
+    body: 'VirtualList indexes dynamic heights in an O(log n) Fenwick tree. Ships with sticky headers (70.7 ns, 76x faster), ScrollSnap, track markers, and floating drag badges.',
+  },
+  {
+    title: 'Chat and log ergonomics',
+    metric: 'StickToBottom',
+    body: 'Pin streaming feeds to the bottom and unpin cleanly on upward wheel input. Load older messages with prepend_items and automatic scroll anchoring so the viewport never jumps.',
+  },
+  {
+    title: '120–360Hz f64 physics',
+    metric: '9.7 ns/tick',
+    body: 'Frame-rate independent exp2 decay keeps sub-pixel precision past 50M px. Cancels residual momentum on trackpad touch or reversal, with ScrollChaining::Contain and 2D Shift+Wheel.',
+  },
+  {
+    title: 'Scroll-driven timelines',
+    metric: '0.52 ns',
+    body: 'Drive shrinking headers, progress bars, and Entry / Contain / Exit / Cover reveals with ScrollTimeline and ViewTimeline, with prefers-reduced-motion built in.',
+  },
+  {
+    title: 'Headless core and theming',
+    metric: '0 deps · 47 KB',
+    body: 'Disable default features for deterministic tests, custom GPUI forks, or WASM. Style scrollbars with macOS, Windows, and minimal presets or ScrollbarTheme::from_palette.',
+  },
+];
+
+const componentGuide = [
+  {
+    need: 'Existing overflow_y_scroll() or uniform_list',
+    api: 'ScrollableExt',
+    detail: 'Zero extra view state via .with_scrollbar()',
+  },
+  {
+    need: 'Forms, settings, documents (< 200 items)',
+    api: 'ScrollArea',
+    detail: 'Smooth wheel physics, edge shadows, 2D axes',
+  },
+  {
+    need: 'Chats, logs, feeds (200 – 1M+ variable rows)',
+    api: 'VirtualList',
+    detail: 'O(log n) height index, sticky headers, markers',
+  },
+  {
+    need: 'Headless tests, GPUI forks, or WASM',
+    api: 'default-features = false',
+    detail: 'Pure Rust core with #![forbid(unsafe_code)]',
+  },
+];
+
+const skillGuardrails = [
+  {
+    title: 'Selects the right primitive',
+    body: 'Maps your container to ScrollableExt, ScrollArea, or VirtualList by item count and existing handle type.',
+  },
+  {
+    title: 'Persists handles on the view',
+    body: 'Stores ScrollAreaHandle and VirtualListHandle on the view struct instead of recreating them inside render().',
+  },
+  {
+    title: 'Avoids layout-phase panics',
+    body: 'Calls window.refresh() after programmatic jumps in click or key handlers instead of request_animation_frame().',
+  },
+  {
+    title: 'Prevents nested scroll fights',
+    body: 'Stops duplicate overflow_y_scroll() wrappers on the same axis and wires ScrollChaining::Contain when nesting.',
+  },
+];
+---
+
+<Layout title="gpui-scroll — Smooth 120fps scrolling for GPUI" active="home">
+  <main class="flex flex-col gap-20 md:gap-28">
+    <!-- Hero + Dual Install + Live WASM Instrument -->
+    <section class="enter grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-14">
+      <div class="flex flex-col gap-6 lg:col-span-6">
+        <h1 class="font-display text-4xl font-semibold leading-[1.06] tracking-[-0.03em] text-ink md:text-5xl">
+          Smooth 120fps scrolling for GPUI.
+        </h1>
+
+        <p class="max-w-[54ch] text-[15px] leading-relaxed text-ink-secondary">
+          Overlay and reserved scrollbars, <span class="font-mono text-ink">O(log n)</span> virtualization for 1M+ variable-height rows, and scroll-driven timelines—<span class="font-mono text-ink">~130 ns/frame</span> in pure Rust with <span class="font-mono text-ink">#![forbid(unsafe_code)]</span>.
+        </p>
+
+        <!-- Dual Install Block: Crate + AI Agent Skill -->
+        <div
+          class="flex flex-col divide-y divide-[var(--border-hairline)] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-surface"
+          aria-label="Install commands"
+        >
+          <div class="flex items-center justify-between gap-3 px-4 py-3">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <span class="w-14 shrink-0 text-[11px] font-medium text-ink-muted">Crate</span>
+              <code class="truncate font-mono text-xs text-ink">
+                <span class="mr-1.5 text-accent select-none">$</span>cargo add gpui-scroll
+              </code>
+            </div>
+            <button
+              type="button"
+              data-copy="cargo add gpui-scroll"
+              aria-label="Copy cargo add gpui-scroll"
+              class="copy-btn w-16 shrink-0 rounded-full border border-[var(--border-hairline)] bg-well py-1 text-center font-mono text-[11px] text-ink-secondary transition-colors hover:border-[var(--border-strong)] hover:text-ink active:scale-[0.98] cursor-pointer"
+            >
+              copy
+            </button>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 px-4 py-3">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <span class="w-14 shrink-0 text-[11px] font-medium text-ink-muted">AI Skill</span>
+              <code class="truncate font-mono text-xs text-ink">
+                <span class="mr-1.5 text-accent select-none">$</span>npx skills add altobellidardo/gpui-scroll
+              </code>
+            </div>
+            <button
+              type="button"
+              data-copy="npx skills add altobellidardo/gpui-scroll"
+              aria-label="Copy npx skills add altobellidardo/gpui-scroll"
+              class="copy-btn w-16 shrink-0 rounded-full border border-[var(--border-hairline)] bg-well py-1 text-center font-mono text-[11px] text-ink-secondary transition-colors hover:border-[var(--border-strong)] hover:text-ink active:scale-[0.98] cursor-pointer"
+            >
+              copy
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <a
+            href="/examples"
+            class="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-[13px] font-medium text-[#120d09] transition-all hover:bg-accent-hover active:scale-[0.98]"
+          >
+            <span>Try 4 WASM demos</span>
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+              <path d="M3 7H11M11 7L7.5 3.5M11 7L7.5 10.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </a>
+
+          <a
+            href="https://docs.rs/gpui-scroll"
+            target="_blank"
+            rel="noreferrer"
+            class="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-surface px-4 py-2.5 text-[13px] text-ink-secondary transition-colors hover:border-[var(--border-strong)] hover:text-ink"
+          >
+            <span>Read API docs</span>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true" class="opacity-60">
+              <path d="M3.5 8.5L8.5 3.5M8.5 3.5H4.5M8.5 3.5V7.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </a>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2.5 lg:col-span-6">
+        <ScrollbarPlayground />
+        <div class="flex items-center justify-between px-1 text-xs text-ink-muted">
+          <span>Wheel, drag the thumb, or click the track—driven by Rust WASM.</span>
+          <a href="/examples" class="text-ink-secondary transition-colors hover:text-accent">
+            Open all 4 demos
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Features -->
+    <section class="flex flex-col gap-8 border-t border-[var(--border-hairline)] pt-14">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div class="flex flex-col gap-2">
+          <h2 class="font-display text-2xl font-medium tracking-[-0.02em] text-ink">
+            Built for real desktop viewports
+          </h2>
+          <p class="max-w-[60ch] text-sm leading-relaxed text-ink-secondary">
+            Six primitives covering native GPUI handles, 1M-row virtualized feeds, and headless WASM builds in v0.5.2.
+          </p>
+        </div>
+        <a
+          href="/benchmarks"
+          class="text-xs font-medium text-accent transition-colors hover:text-accent-hover"
+        >
+          See Criterion benchmarks →
+        </a>
+      </div>
+
+      <div class="grid grid-cols-1 gap-x-10 gap-y-8 md:grid-cols-2 lg:grid-cols-3">
+        {features.map((f) => (
+          <div class="flex flex-col gap-2 border-t border-[var(--border-hairline)] pt-5">
+            <div class="flex items-baseline justify-between gap-3">
+              <h3 class="font-display text-[15px] font-medium text-ink">{f.title}</h3>
+              <span class="shrink-0 font-mono text-[11px] text-accent tabular-nums">{f.metric}</span>
+            </div>
+            <p class="text-[13px] leading-relaxed text-ink-secondary">{f.body}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <!-- Drop-in API + Component Decision Guide -->
+    <section class="grid grid-cols-1 items-start gap-12 border-t border-[var(--border-hairline)] pt-14 lg:grid-cols-12">
+      <div class="flex flex-col gap-4 lg:col-span-7">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="font-display text-2xl font-medium tracking-[-0.02em] text-ink">
+            Drop-in API
+          </h2>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap gap-1 text-xs" role="tablist" aria-label="Code examples">
+              <button
+                type="button"
+                role="tab"
+                aria-selected="true"
+                data-tab="native"
+                class="code-tab rounded-full border border-[var(--border-strong)] bg-surface px-3 py-1 text-ink transition-colors cursor-pointer"
+              >
+                Native
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected="false"
+                data-tab="virtual"
+                class="code-tab rounded-full border border-transparent px-3 py-1 text-ink-secondary transition-colors hover:text-ink cursor-pointer"
+              >
+                VirtualList
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected="false"
+                data-tab="timeline"
+                class="code-tab rounded-full border border-transparent px-3 py-1 text-ink-secondary transition-colors hover:text-ink cursor-pointer"
+              >
+                Timeline
+              </button>
+            </div>
+            <button
+              id="copy-snippet"
+              type="button"
+              aria-label="Copy active Rust snippet"
+              class="w-16 rounded-full border border-[var(--border-hairline)] bg-surface py-1 text-center font-mono text-[11px] text-ink-secondary transition-colors hover:border-[var(--border-strong)] hover:text-ink cursor-pointer"
+            >
+              copy
+            </button>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div data-panel="native" class="code-panel col-start-1 row-start-1 min-w-0 [&>.astro-code]:h-full">
+            <Code code={nativeSnippet} lang="rust" theme="vesper" />
+          </div>
+          <div data-panel="virtual" aria-hidden="true" class="code-panel invisible pointer-events-none col-start-1 row-start-1 min-w-0 [&>.astro-code]:h-full">
+            <Code code={virtualSnippet} lang="rust" theme="vesper" />
+          </div>
+          <div data-panel="timeline" aria-hidden="true" class="code-panel invisible pointer-events-none col-start-1 row-start-1 min-w-0 [&>.astro-code]:h-full">
+            <Code code={timelineSnippet} lang="rust" theme="vesper" />
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-4 lg:col-span-5">
+        <h3 class="font-display text-lg font-medium tracking-[-0.02em] text-ink lg:pt-1">
+          Pick the right component
+        </h3>
+        <div class="flex flex-col divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">
+          {componentGuide.map((row) => (
+            <div class="flex flex-col gap-1 py-3.5">
+              <div class="flex items-baseline justify-between gap-3">
+                <span class="text-[13px] font-medium text-ink">{row.need}</span>
+                <code class="shrink-0 font-mono text-xs text-accent">{row.api}</code>
+              </div>
+              <span class="text-xs text-ink-secondary">{row.detail}</span>
+            </div>
+          ))}
+        </div>
+        <div class="flex flex-wrap items-center gap-4 pt-1 text-xs">
+          <a
+            href="https://github.com/altobellidardo/gpui-scroll/blob/main/docs/GUIDE.md"
+            target="_blank"
+            rel="noreferrer"
+            class="inline-flex items-center gap-1 font-medium text-accent transition-colors hover:text-accent-hover"
+          >
+            <span>Read full Usage Guide</span>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path d="M3.5 8.5L8.5 3.5M8.5 3.5H4.5M8.5 3.5V7.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </a>
+          <a
+            href="https://github.com/altobellidardo/gpui-scroll/blob/main/docs/GUIDE.md#9-troubleshooting"
+            target="_blank"
+            rel="noreferrer"
+            class="text-ink-secondary transition-colors hover:text-ink"
+          >
+            Troubleshooting &amp; forks
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Official AI Agent Skill + Install Close -->
+    <section class="grid grid-cols-1 items-start gap-10 border-t border-[var(--border-hairline)] pt-14 lg:grid-cols-12">
+      <div class="flex flex-col gap-6 lg:col-span-7">
+        <div class="flex flex-col gap-2">
+          <h2 class="font-display text-2xl font-medium tracking-[-0.02em] text-ink">
+            Ship with your AI coding agent
+          </h2>
+          <p class="max-w-[58ch] text-sm leading-relaxed text-ink-secondary">
+            <code class="font-mono text-xs text-ink">gpui-scroll</code> ships an official Agent Skill compatible with Antigravity, Claude Code, Cursor, and Codex so generated GPUI scroll code compiles and behaves on the first pass.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
+          {skillGuardrails.map((item) => (
+            <div class="flex flex-col gap-1 border-t border-[var(--border-hairline)] pt-3.5">
+              <h3 class="font-display text-sm font-medium text-ink">{item.title}</h3>
+              <p class="text-xs leading-relaxed text-ink-secondary">{item.body}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-4 rounded-2xl border border-[var(--border-hairline)] bg-surface p-6 lg:col-span-5">
+        <h3 class="font-display text-base font-medium text-ink">
+          Install in your project
+        </h3>
+
+        <div class="flex flex-col gap-2.5">
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-well px-3.5 py-2.5">
+            <code class="truncate font-mono text-xs text-ink">
+              <span class="mr-1.5 text-accent select-none">$</span>cargo add gpui-scroll
+            </code>
+            <button
+              type="button"
+              data-copy="cargo add gpui-scroll"
+              aria-label="Copy cargo add gpui-scroll"
+              class="copy-btn w-12 shrink-0 text-right font-mono text-[11px] text-ink-secondary transition-colors hover:text-ink cursor-pointer"
+            >
+              copy
+            </button>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-well px-3.5 py-2.5">
+            <code class="truncate font-mono text-xs text-ink">
+              <span class="mr-1.5 text-accent select-none">$</span>npx skills add altobellidardo/gpui-scroll
+            </code>
+            <button
+              type="button"
+              data-copy="npx skills add altobellidardo/gpui-scroll"
+              aria-label="Copy npx skills add altobellidardo/gpui-scroll"
+              class="copy-btn w-12 shrink-0 text-right font-mono text-[11px] text-ink-secondary transition-colors hover:text-ink cursor-pointer"
+            >
+              copy
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-4 text-xs">
+          <a
+            href="https://github.com/altobellidardo/gpui-scroll/blob/main/skills/gpui-scroll/SKILL.md"
+            target="_blank"
+            rel="noreferrer"
+            class="inline-flex items-center gap-1 font-medium text-accent transition-colors hover:text-accent-hover"
+          >
+            <span>Inspect SKILL.md</span>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path d="M3.5 8.5L8.5 3.5M8.5 3.5H4.5M8.5 3.5V7.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </a>
+          <a
+            href="/examples"
+            class="text-ink-secondary transition-colors hover:text-ink"
+          >
+            Try 4 WASM demos →
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <span id="copy-status" class="sr-only" aria-live="polite"></span>
+  </main>
+
+  <script>
+    const copyStatus = document.getElementById('copy-status');
+    const copyWithFeedback = async (btn: Element, text: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        const original = btn.textContent ?? 'copy';
+        btn.textContent = 'copied';
+        btn.classList.add('text-signal');
+        if (copyStatus) copyStatus.textContent = `Copied: ${text}`;
+        window.setTimeout(() => {
+          btn.textContent = original;
+          btn.classList.remove('text-signal');
+        }, 1500);
+      } catch {}
+    };
+
+    document.querySelectorAll('.copy-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const text = btn.getAttribute('data-copy');
+        if (text) copyWithFeedback(btn, text);
+      });
+    });
+
+    const tabs = document.querySelectorAll('.code-tab');
+    const panels = document.querySelectorAll('.code-panel');
+    let activeTab = 'native';
+
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const target = tab.getAttribute('data-tab');
+        if (!target) return;
+        activeTab = target;
+        tabs.forEach((t) => {
+          t.setAttribute('aria-selected', 'false');
+          t.classList.remove('border-[var(--border-strong)]', 'bg-surface', 'text-ink');
+          t.classList.add('border-transparent', 'text-ink-secondary');
+        });
+        tab.setAttribute('aria-selected', 'true');
+        tab.classList.add('border-[var(--border-strong)]', 'bg-surface', 'text-ink');
+        tab.classList.remove('border-transparent', 'text-ink-secondary');
+        panels.forEach((p) => {
+          const isHidden = p.getAttribute('data-panel') !== target;
+          p.classList.toggle('invisible', isHidden);
+          p.classList.toggle('pointer-events-none', isHidden);
+          if (isHidden) {
+            p.setAttribute('aria-hidden', 'true');
+          } else {
+            p.removeAttribute('aria-hidden');
+          }
+        });
+      });
+    });
+
+    const copySnippetBtn = document.getElementById('copy-snippet');
+    copySnippetBtn?.addEventListener('click', () => {
+      const panel = document.querySelector(`.code-panel[data-panel="${activeTab}"] pre`);
+      const code = panel?.textContent?.trim();
+      if (code && copySnippetBtn) {
+        copyWithFeedback(copySnippetBtn, code);
+      }
+    });
+  </script>
+</Layout>

@@ -1,0 +1,19 @@
+{
+  "name": "gpui-scroll-site",
+  "type": "module",
+  "version": "0.5.2",
+  "private": true,
+  "packageManager": "bun@1.4.5",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "build:wasm": "cargo build --manifest-path wasm/Cargo.toml --target wasm32-unknown-unknown --release && cp wasm/target/wasm32-unknown-unknown/release/gpui_scroll_wasm.wasm public/wasm/gpui_scroll_wasm.wasm",
+    "preview": "astro preview",
+    "astro": "astro"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^7.4.14",
+    "tailwindcss": "^4.3.5"
+  }
+}

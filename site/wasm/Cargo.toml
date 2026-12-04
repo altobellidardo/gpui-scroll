@@ -1,0 +1,19 @@
+[package]
+name = "gpui-scroll-wasm"
+version = "0.5.2"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+gpui-scroll = { path = "../..", default-features = false }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+
+[workspace]

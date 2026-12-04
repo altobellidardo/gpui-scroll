@@ -65,8 +65,8 @@ impl ScrollDrivenDemo {
         let (header_h, subtitle_alpha, read_progress, parallax_y) = self.header_metrics();
         let hero_glow = linear_gradient(
             180.0,
-            linear_color_stop(hsla(0.66, 0.85, 0.62, 0.16), 0.0),
-            linear_color_stop(hsla(0.66, 0.85, 0.62, 0.0), 1.0),
+            linear_color_stop(hsla(0.065, 0.79, 0.56, 0.14), 0.0),
+            linear_color_stop(hsla(0.065, 0.79, 0.56, 0.0), 1.0),
         );
 
         div()
@@ -117,7 +117,7 @@ impl ScrollDrivenDemo {
                                 el.child(
                                     div()
                                         .text_xs()
-                                        .text_color(hsla(0.60, 0.22, 0.66, subtitle_alpha))
+                                        .text_color(hsla(0.08, 0.12, 0.65, subtitle_alpha))
                                         .child("ScrollTimeline (shrinking hero + progress) & ViewTimeline (entry / contain / exit)"),
                                 )
                             }),
@@ -179,9 +179,9 @@ impl Render for ScrollDrivenDemo {
                                 .ml(px(slide_x))
                                 .px_4()
                                 .rounded_xl()
-                                .bg(hsla(0.64, 0.24, 0.09, opacity))
+                                .bg(hsla(0.08, 0.09, 0.08, opacity))
                                 .border_1()
-                                .border_color(hsla(0.64, 0.26, 0.20, opacity))
+                                .border_color(hsla(0.08, 0.10, 0.16, opacity))
                                 .flex()
                                 .items_center()
                                 .justify_between()
@@ -193,7 +193,7 @@ impl Render for ScrollDrivenDemo {
                                         .child(
                                             div()
                                                 .text_sm()
-                                                .text_color(hsla(0.60, 0.25, 0.96, opacity))
+                                                .text_color(hsla(0.10, 0.22, 0.95, opacity))
                                                 .child(SharedString::from(format!(
                                                     "Section #{ix:03}"
                                                 ))),
@@ -201,7 +201,7 @@ impl Render for ScrollDrivenDemo {
                                         .child(
                                             div()
                                                 .text_xs()
-                                                .text_color(hsla(0.60, 0.20, 0.65, opacity))
+                                                .text_color(hsla(0.08, 0.10, 0.62, opacity))
                                                 .child(SharedString::from(format!(
                                                     "opacity {opacity:.2} · cover {:.0}%",
                                                     cover * 100.0
@@ -221,7 +221,7 @@ impl Render for ScrollDrivenDemo {
                                                 .h_full()
                                                 .w(relative(cover))
                                                 .rounded_full()
-                                                .bg(hsla(0.66, 0.84, 0.66, opacity)),
+                                                .bg(hsla(0.065, 0.79, 0.56, opacity)),
                                         ),
                                 ),
                         )

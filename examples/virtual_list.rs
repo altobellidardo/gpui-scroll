@@ -164,9 +164,9 @@ fn render_log_row(ix: usize) -> impl IntoElement {
     } else {
         (
             "INFO",
-            hsla(0.60, 0.40, 0.60, 0.12),
+            hsla(0.08, 0.12, 0.50, 0.14),
             text_secondary(),
-            hsla(0.64, 0.24, 0.16, 1.0),
+            hsla(0.08, 0.10, 0.16, 1.0),
         )
     };
 

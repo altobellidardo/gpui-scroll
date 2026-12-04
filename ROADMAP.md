@@ -87,6 +87,18 @@ Goal: Harden edge cases, benchmark hot paths, and ensure smooth adoption across 
 
 ---
 
+## `v0.6` — Native Desktop Feel & Battery Polish
+
+Goal: Close the remaining subtle desktop UX gaps (window-level drag capture, zero-CPU idle timers, custom thumb rendering, and wired scroll latching) before freezing the `1.0` API.
+
+- [ ] Window-level pointer capture while dragging a scrollbar thumb (drag stays smooth even if the cursor leaves a narrow sidebar)
+- [ ] Timer-backed `auto_hide_delay_ms` scheduling (0% GPU/CPU frames during the 800ms idle wait before fade-out)
+- [ ] Custom thumb renderer (`.render_thumb(...)`) for custom gradients, grips, or design-system thumbs
+- [ ] Wire `ScrollLatching` into `ScrollArea` and `VirtualList` (`.latching(true)`) for Safari/macOS-style nested scroll ergonomics
+- [ ] Official `gpui 0.3` compatibility pass when released on crates.io
+
+---
+
 ## `v1.0` — Stable Release
 
 - [ ] API audit and semver stability commitment

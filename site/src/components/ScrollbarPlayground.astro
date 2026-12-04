@@ -1,0 +1,268 @@
+---
+// Interactive scrollbar playground powered by the real gpui-scroll Rust core compiled to WASM.
+const items = Array.from({ length: 48 }, (_, i) => ({
+  id: i + 1,
+  label:
+    i % 6 === 0
+      ? `section::module_${String(Math.floor(i / 6) + 1).padStart(2, '0')}`
+      : `row_${String(i + 1).padStart(4, '0')} · f64 ScrollPhysics · ScrollbarGeometry`,
+  tag: i % 6 === 0 ? 'sticky' : i % 4 === 0 ? 'measured' : 'item',
+}));
+---
+
+<div
+  id="gpui-playground"
+  class="flex flex-col gap-3.5 rounded-2xl border border-[var(--border-hairline)] bg-surface p-4 text-xs [contain:layout_style_paint]"
+>
+  <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
+    <div class="flex items-center gap-2">
+      <span id="pg-dot" class="inline-block h-2 w-2 rounded-full bg-signal"></span>
+      <span class="font-display text-[13px] font-medium text-ink">Scrollbar Engine</span>
+      <span class="rounded-full border border-[var(--border-hairline)] bg-well px-2 py-0.5 font-mono text-[10px] text-accent">
+        WASM · 47 KB
+      </span>
+    </div>
+    <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Scrollbar presets">
+      <button data-preset="macos" class="pg-preset rounded-full border border-[var(--border-strong)] bg-ground px-2.5 py-0.5 text-[11px] text-ink transition-colors cursor-pointer">
+        macOS
+      </button>
+      <button data-preset="windows" class="pg-preset rounded-full border border-transparent px-2.5 py-0.5 text-[11px] text-ink-secondary transition-colors hover:text-ink cursor-pointer">
+        Windows
+      </button>
+      <button data-preset="minimal" class="pg-preset rounded-full border border-transparent px-2.5 py-0.5 text-[11px] text-ink-secondary transition-colors hover:text-ink cursor-pointer">
+        Minimal
+      </button>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-secondary">
+    <div class="flex items-center gap-4">
+      <label class="flex items-center gap-1.5 cursor-pointer select-none">
+        <input id="pg-reserved" type="checkbox" class="accent-[var(--color-accent)]" />
+        <span>Reserved gutter</span>
+      </label>
+      <label class="flex items-center gap-1.5 cursor-pointer select-none">
+        <input id="pg-page" type="checkbox" class="accent-[var(--color-accent)]" />
+        <span>Track: Page</span>
+      </label>
+    </div>
+    <div class="flex items-center gap-3 font-mono tabular-nums">
+      <span>y=<span id="pg-offset" class="inline-block min-w-[4ch] text-right text-ink">0</span>px</span>
+      <span id="pg-state" class="inline-block w-[9ch] text-right text-signal">idle</span>
+    </div>
+  </div>
+
+  <div class="relative flex h-[328px] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-well">
+    <div id="pg-viewport" class="no-native-scrollbar relative flex-1 overflow-hidden">
+      <div id="pg-content" class="flex flex-col will-change-transform">
+        {items.map((item) => (
+          <div class="flex h-9 shrink-0 items-center justify-between border-b border-[rgba(245,242,236,0.05)] px-3.5 font-mono text-[11px]">
+            <span class:list={[item.tag === 'sticky' ? 'text-accent' : 'text-ink-secondary']}>
+              {item.label}
+            </span>
+            <span class="rounded bg-surface px-1.5 py-0.5 text-[10px] text-ink-muted">
+              {item.tag}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+
+    <div
+      id="pg-track"
+      class="absolute top-0 right-0 bottom-0 z-10 w-3.5 select-none transition-colors"
+      aria-label="Custom GPUI scrollbar"
+    >
+      <div
+        id="pg-thumb"
+        class="absolute right-[3px] w-[6px] rounded-full transition-[width,background-color] duration-150"
+        style="top: 2px; height: 48px; background-color: rgba(245, 242, 236, 0.3);"
+      ></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  import { loadGpuiScrollWasm } from '../lib/wasm';
+
+  const root = document.getElementById('gpui-playground');
+  const viewport = document.getElementById('pg-viewport');
+  const content = document.getElementById('pg-content');
+  const track = document.getElementById('pg-track');
+  const thumb = document.getElementById('pg-thumb');
+  const offsetEl = document.getElementById('pg-offset');
+  const stateEl = document.getElementById('pg-state');
+  const reservedCb = document.getElementById('pg-reserved') as HTMLInputElement | null;
+  const pageCb = document.getElementById('pg-page') as HTMLInputElement | null;
+  const presetBtns = root?.querySelectorAll('.pg-preset') ?? [];
+
+  if (viewport && content && track && thumb) {
+    loadGpuiScrollWasm().then((wasm) => {
+      const scrollId = wasm.scroll_create();
+      let preset: 'macos' | 'windows' | 'minimal' = 'macos';
+      let dragging = false;
+      let hovered = false;
+      let dragStartY = 0;
+      let dragStartOffset = 0;
+      let rafId = 0;
+      let lastTime = 0;
+
+      const syncBounds = () => {
+        wasm.scroll_update_bounds(scrollId, viewport.clientHeight, content.scrollHeight);
+      };
+
+      const render = () => {
+        const y = wasm.scroll_offset(scrollId);
+        content.style.transform = `translate3d(0, ${-y.toFixed(2)}px, 0)`;
+
+        const thumbStart = wasm.scroll_thumb_start(scrollId);
+        const thumbLen = wasm.scroll_thumb_length(scrollId);
+        thumb.style.top = `${thumbStart.toFixed(1)}px`;
+        thumb.style.height = `${thumbLen.toFixed(1)}px`;
+
+        const isAlwaysVisible = preset === 'windows' || Boolean(reservedCb?.checked);
+        const wasmOpacity = wasm.scroll_opacity(scrollId);
+        const opacity = isAlwaysVisible ? 1 : Math.max(0.22, wasmOpacity);
+        thumb.style.opacity = opacity.toFixed(2);
+
+        const baseW = preset === 'minimal' ? 4 : preset === 'windows' ? 8 : 6;
+        const hoverW = preset === 'minimal' ? 6 : preset === 'windows' ? 10 : 10;
+        thumb.style.width = `${hovered || dragging ? hoverW : baseW}px`;
+        thumb.style.borderRadius = preset === 'windows' ? '2px' : '999px';
+        thumb.style.backgroundColor = dragging
+          ? '#E87B35'
+          : hovered
+            ? 'rgba(245, 242, 236, 0.58)'
+            : 'rgba(245, 242, 236, 0.30)';
+
+        if (offsetEl) offsetEl.textContent = String(Math.round(y));
+      };
+
+      const step = (now: number) => {
+        const dt = lastTime ? Math.min((now - lastTime) / 1000, 0.05) : 1 / 120;
+        lastTime = now;
+        const active = wasm.scroll_tick(scrollId, dt) !== 0;
+        render();
+
+        if (active) {
+          if (stateEl) {
+            stateEl.textContent = wasm.scroll_is_animating(scrollId) ? 'animating' : 'fading';
+            stateEl.className = 'inline-block w-[9ch] text-right text-accent';
+          }
+          rafId = requestAnimationFrame(step);
+        } else {
+          rafId = 0;
+          lastTime = 0;
+          if (stateEl) {
+            stateEl.textContent = 'idle';
+            stateEl.className = 'inline-block w-[9ch] text-right text-signal';
+          }
+        }
+      };
+
+      const wake = () => {
+        if (!rafId) {
+          lastTime = 0;
+          rafId = requestAnimationFrame(step);
+        }
+      };
+
+      const applyLayout = () => {
+        const reserved = Boolean(reservedCb?.checked);
+        viewport.style.paddingRight = reserved ? '14px' : '0px';
+        track.style.backgroundColor =
+          reserved || preset === 'windows' ? 'rgba(245, 242, 236, 0.03)' : 'transparent';
+        syncBounds();
+        render();
+      };
+
+      viewport.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault();
+          syncBounds();
+          wasm.scroll_on_wheel_px(scrollId, e.deltaY);
+          wake();
+        },
+        { passive: false },
+      );
+
+      track.addEventListener('pointerenter', () => {
+        hovered = true;
+        wasm.scroll_set_hovered(scrollId, 1);
+        render();
+      });
+      track.addEventListener('pointerleave', () => {
+        hovered = false;
+        wasm.scroll_set_hovered(scrollId, 0);
+        wake();
+      });
+
+      thumb.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        dragging = true;
+        dragStartY = e.clientY;
+        dragStartOffset = wasm.scroll_offset(scrollId);
+        wasm.scroll_set_dragging(scrollId, 1);
+        thumb.setPointerCapture(e.pointerId);
+        render();
+      });
+
+      thumb.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const deltaOffset = wasm.scroll_drag_delta(scrollId, e.clientY - dragStartY);
+        wasm.scroll_jump_to(scrollId, dragStartOffset + deltaOffset);
+        render();
+      });
+
+      thumb.addEventListener('pointerup', (e) => {
+        if (!dragging) return;
+        dragging = false;
+        wasm.scroll_set_dragging(scrollId, 0);
+        thumb.releasePointerCapture(e.pointerId);
+        wake();
+      });
+
+      track.addEventListener('pointerdown', (e) => {
+        if (e.target === thumb) return;
+        const rect = track.getBoundingClientRect();
+        const clickY = e.clientY - rect.top;
+        const thumbStart = wasm.scroll_thumb_start(scrollId);
+        const thumbLen = wasm.scroll_thumb_length(scrollId);
+        const cur = wasm.scroll_offset(scrollId);
+        const maxOff = wasm.scroll_max_offset(scrollId);
+
+        if (pageCb?.checked) {
+          const dir = clickY < thumbStart ? -1 : 1;
+          wasm.scroll_scroll_to(scrollId, cur + dir * viewport.clientHeight * 0.9);
+        } else {
+          const ratio = Math.max(0, Math.min(1, (clickY - thumbLen / 2) / Math.max(1, rect.height - thumbLen)));
+          wasm.scroll_scroll_to(scrollId, ratio * maxOff);
+        }
+        wake();
+      });
+
+      presetBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          preset = (btn.getAttribute('data-preset') as typeof preset) || 'macos';
+          presetBtns.forEach((b) => {
+            b.classList.remove('border-[var(--border-strong)]', 'bg-ground', 'text-ink');
+            b.classList.add('border-transparent', 'text-ink-secondary');
+          });
+          btn.classList.add('border-[var(--border-strong)]', 'bg-ground', 'text-ink');
+          btn.classList.remove('border-transparent', 'text-ink-secondary');
+          applyLayout();
+        });
+      });
+
+      reservedCb?.addEventListener('change', applyLayout);
+      window.addEventListener('resize', () => {
+        syncBounds();
+        render();
+      });
+
+      syncBounds();
+      render();
+    });
+  }
+</script>
