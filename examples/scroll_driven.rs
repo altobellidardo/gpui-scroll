@@ -61,7 +61,7 @@ impl ScrollDrivenDemo {
         )
     }
 
-    fn render_shrinking_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_shrinking_header(&self, cx: &Context<Self>) -> impl IntoElement {
         let (header_h, subtitle_alpha, read_progress, parallax_y) = self.header_metrics();
         let hero_glow = linear_gradient(
             180.0,

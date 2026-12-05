@@ -51,7 +51,7 @@ impl ScrollDemo {
         }
     }
 
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_header(&self, cx: &Context<Self>) -> impl IntoElement {
         let offset = self.main_scroll.offset();
         let max_offset = self.main_scroll.max_offset();
         let pct = (self.main_scroll.progress() * 100.0).round();
@@ -72,7 +72,7 @@ impl ScrollDemo {
             .child(self.render_controls(cx))
     }
 
-    fn render_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_controls(&self, cx: &Context<Self>) -> impl IntoElement {
         let theme_group = segmented_group()
             .child(segment_item(
                 "theme-macos",

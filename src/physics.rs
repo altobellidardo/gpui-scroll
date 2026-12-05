@@ -123,7 +123,7 @@ impl Default for ScrollPhysics {
 impl ScrollPhysics {
     /// Creates a new scroll physics controller starting at offset `0.0`.
     #[must_use]
-    pub fn new(config: SmoothScrollConfig) -> Self {
+    pub const fn new(config: SmoothScrollConfig) -> Self {
         Self {
             current: 0.0,
             target: 0.0,
@@ -137,7 +137,7 @@ impl ScrollPhysics {
     /// Enables or disables immediate `1:1` response for [`WheelDelta::Pixels`] gestures
     /// (ideal for continuous OS trackpads that already supply smooth inertial deltas),
     /// while keeping exponential smoothing for [`WheelDelta::Lines`] and programmatic `scroll_to` tweens.
-    pub fn set_direct_pixel_scroll(&mut self, direct: bool) {
+    pub const fn set_direct_pixel_scroll(&mut self, direct: bool) {
         self.direct_pixel_scroll = direct;
     }
 
@@ -155,12 +155,12 @@ impl ScrollPhysics {
     }
 
     /// Updates the smoothing configuration in place without resetting offsets.
-    pub fn set_config(&mut self, config: SmoothScrollConfig) {
+    pub const fn set_config(&mut self, config: SmoothScrollConfig) {
         self.config = config;
     }
 
     /// Snaps `current` directly to `target` without advancing any other state.
-    pub fn settle_position(&mut self) {
+    pub const fn settle_position(&mut self) {
         self.current = self.target;
         self.tween = None;
     }

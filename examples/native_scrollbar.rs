@@ -54,7 +54,7 @@ impl NativeScrollbarDemo {
         }
     }
 
-    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .items_center()

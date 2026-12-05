@@ -122,7 +122,7 @@ pub fn control_button<V: 'static>(
     label: &'static str,
     active: bool,
     on_click: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
-    cx: &mut Context<V>,
+    cx: &Context<V>,
 ) -> impl IntoElement {
     div()
         .id(id)
@@ -162,7 +162,7 @@ pub fn segment_item<V: 'static>(
     label: &'static str,
     active: bool,
     on_click: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
-    cx: &mut Context<V>,
+    cx: &Context<V>,
 ) -> impl IntoElement {
     div()
         .id(id)

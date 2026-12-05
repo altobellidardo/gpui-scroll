@@ -52,7 +52,7 @@ impl VirtualDemo {
         }
     }
 
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_header(&self, cx: &Context<Self>) -> impl IntoElement {
         let rendered_count = self.list.visible_range(4).len();
         let total_items = self.list.len();
         let pct = (self.list.progress() * 100.0).round();
@@ -73,7 +73,7 @@ impl VirtualDemo {
             .child(self.render_controls(cx))
     }
 
-    fn render_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_controls(&self, cx: &Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .items_center()
