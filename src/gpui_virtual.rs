@@ -18,7 +18,7 @@ use crate::gpui_ext::{
     TrackClickBehavior, attach_vertical_shadows, build_window_drag_capture,
     compute_track_click_target, from_gpui_scroll_delta_y, impl_scrollbar_builders,
     latch_note_pointer_move, latch_should_handle, next_latch_id, page_hold_should_continue,
-    render_thumb_element, resolve_scrollbar_visuals, schedule_auto_hide_timer,
+    render_thumb_element, resolve_scrollbar_visuals, schedule_auto_hide_timer, snap_to_physical_px,
     spawn_page_hold_repeat, step_hover, wake_frame_clock, wheel_delta_is_nonzero,
 };
 use crate::physics::{SmoothScrollConfig, WheelDelta};
@@ -165,6 +165,12 @@ impl VirtualListHandle {
     #[must_use]
     pub fn len(&self) -> usize {
         self.inner.borrow().metrics.len()
+    }
+
+    /// Shrinks the internal height index buffers to match the current item count,
+    /// releasing excess heap memory after clearing or filtering a large list.
+    pub fn shrink_to_fit(&self) {
+        self.inner.borrow_mut().metrics.shrink_to_fit();
     }
 
     /// Returns `true` if the list contains no items.
@@ -878,6 +884,7 @@ impl RenderOnce for VirtualList {
             } else {
                 None
             };
+            let scale_factor = window.scale_factor().max(1.0);
             wrapper = wrapper.child(build_virtual_scrollbar(
                 track_id,
                 &self.handle,
@@ -886,6 +893,7 @@ impl RenderOnce for VirtualList {
                 self.track_click,
                 self.markers,
                 badge_text,
+                scale_factor,
                 self.thumb_renderer.as_ref(),
             ));
         }
@@ -1024,6 +1032,7 @@ fn resolve_sticky_header(
     )
 }
 
+#[allow(clippy::too_many_lines)]
 fn handle_virtual_key(
     handle: &VirtualListHandle,
     focus: &FocusHandle,
@@ -1042,6 +1051,7 @@ fn handle_virtual_key(
     }
     let mut inner = handle.inner.borrow_mut();
     let was_animating = inner.state.is_scroll_animating();
+    let prev_target = inner.state.target();
     inner.pending_target = None;
     let vh = inner
         .viewport_bounds
@@ -1127,8 +1137,15 @@ fn handle_virtual_key(
         }
         _ => return false,
     }
-    wake_frame_clock(&mut inner.last_tick, was_animating);
-    window.refresh();
+    let moved = (inner.state.target() - prev_target).abs() > f32::EPSILON;
+    let contains = inner.state.chaining() == ScrollChaining::Contain;
+    if !moved && !contains {
+        return false;
+    }
+    if moved {
+        wake_frame_clock(&mut inner.last_tick, was_animating);
+        window.refresh();
+    }
     true
 }
 
@@ -1335,6 +1352,7 @@ fn build_virtual_scrollbar(
     track_click: TrackClickBehavior,
     markers: Vec<ScrollbarMarker>,
     badge_text: Option<SharedString>,
+    scale_factor: f32,
     thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
     let vis = resolve_scrollbar_visuals(
@@ -1454,6 +1472,7 @@ fn build_virtual_scrollbar(
             },
             snap.geom.thumb_start,
             vis.thumb_color,
+            scale_factor,
             thumb_renderer,
         ));
     }
@@ -1465,22 +1484,25 @@ fn build_track_markers_canvas(
     track_h: f32,
     theme: ScrollbarTheme,
 ) -> impl IntoElement {
-    let marker_w = theme.hover_thickness;
+    let raw_marker_w = theme.hover_thickness;
     let margin_right = theme.margin_right;
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _cx| {
+            let scale = window.scale_factor().max(1.0);
+            let min_px = 1.0 / scale;
+            let marker_w = snap_to_physical_px(raw_marker_w, scale).max(min_px);
             let right_edge = f32::from(bounds.origin.x + bounds.size.width) - margin_right;
-            let left_x = right_edge - marker_w;
+            let left_x = snap_to_physical_px(right_edge - marker_w, scale);
             let origin_y = f32::from(bounds.origin.y);
             let radii = px(2.0);
             for m in &markers {
                 if !m.position.is_finite() {
                     continue;
                 }
-                let h = m.height.max(1.0);
+                let h = snap_to_physical_px(m.height.max(1.0), scale).max(min_px);
                 let pos = m.position.clamp(0.0, 1.0);
-                let y = origin_y + pos * (track_h - h).max(0.0);
+                let y = snap_to_physical_px(origin_y + pos * (track_h - h).max(0.0), scale);
                 let quad_bounds = Bounds::new(point(px(left_x), px(y)), size(px(marker_w), px(h)));
                 window.paint_quad(fill(quad_bounds, m.color).corner_radii(radii));
             }

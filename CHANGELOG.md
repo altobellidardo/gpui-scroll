@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gpui_native`: Added `.scroll_shadows(bool)`, `.shadow_color(...)`, and `.shadow_height(...)` to `ScrollbarWrapper`.
 - `virtual_list`: Added `VirtualMetrics::visible_range_with_origin_f64`, `VirtualMetrics::active_sticky_header_at`, and `f64` query variants (`visible_range_f64`, `index_at_offset_f64`, `offset_for_index_f64`, `item_offset_f64`, `total_height_f64`) for sub-pixel accuracy past 16.7M px.
 - `timeline`: Added `ViewTimeline::is_visible()` for `O(1)` viewport culling and `TimelineCache` (`update`, `last`, `invalidate`, `reset`) for skipping redundant style rebuilds across 1,000+ scroll-driven subscribers.
+- `physics` / `state`: Added opt-in `with_direct_pixel_scroll(bool)` / `set_direct_pixel_scroll(bool)` for `1:1` continuous trackpad `WheelDelta::Pixels` tracking while preserving smooth interpolation on `WheelDelta::Lines` and `scroll_to`.
+- `virtual_list` / `gpui_virtual`: Added `shrink_to_fit()` on `VirtualMetrics` and `VirtualListHandle` to explicitly release excess heap capacity after clearing or filtering large lists.
 
 ### Changed
 - `virtual_list`: Optimized `VirtualMetrics::resize` from `O(n)` full Fenwick rebuild to `O(1)` amortized per appended item and `O(log n)` on shrink — streaming appends on 1M-row lists now take nanoseconds instead of milliseconds.
@@ -34,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `virtual_list`: Released retained heap capacity in `VirtualMetrics::resize` on large shrinks (>4× from >4096 items, preventing ~12 MB retention when shrinking a 1M-row list to 10 items).
 - `physics`: Cleared redundant in-flight programmatic tweens in `ScrollPhysics::set_max_offset_f64` when content shrinks so `current` and `target` clamp to the same offset (eliminates idle animation frames).
 - `gpui_virtual`: Preserved full `f64` precision in viewport/row layout probes past 16.7M px and compensated `drag_start_offset` during active thumb drags when rows above the viewport resize.
+- `gpui_ext` / `gpui_native` / `gpui_virtual`: Snapped scrollbar thumb and `ScrollbarMarker` coordinates/dimensions to the HiDPI physical pixel grid (`scale_factor`, min `1.0 / scale`) to prevent subpixel blur on 125%/150% displays, and respected `ScrollChaining::Always` for keyboard navigation at scroll boundaries.
 - `gpui_ext`: Fixed `from_gpui_scroll_delta_x` on `Shift + Wheel` when a trackpad emits tiny horizontal noise (`|x| < |y|`) while preserving macOS native `Shift + Wheel` horizontal deltas.
 - `gpui_virtual`: Fixed `VirtualListHandle::prepend_items` not anchoring when resting at `offset == 0.0` (the upward infinite-scroll trigger case) by anchoring strictly before index 0 (`-1.0`).
 - `gpui_ext`: Fixed `geometry_with_corner_gap` subtracting `2 * track_padding` twice in 2D `ScrollAxis::Both` scrollbars.

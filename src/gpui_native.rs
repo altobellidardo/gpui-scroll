@@ -445,6 +445,7 @@ impl RenderOnce for ScrollbarWrapper {
             );
         }
 
+        let scale_factor = window.scale_factor().max(1.0);
         if show_y {
             wrapper = wrapper.child(build_native_track_y(
                 (self.id.clone(), "native-sb-y"),
@@ -455,6 +456,7 @@ impl RenderOnce for ScrollbarWrapper {
                 theme,
                 self.track_click,
                 corner_gap,
+                scale_factor,
                 self.thumb_renderer.as_ref(),
             ));
         }
@@ -468,6 +470,7 @@ impl RenderOnce for ScrollbarWrapper {
                 theme,
                 self.track_click,
                 corner_gap,
+                scale_factor,
                 self.thumb_renderer.as_ref(),
             ));
         }
@@ -626,7 +629,7 @@ fn step_native_page_hold(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn build_native_track_y(
     track_id: (ElementId, &'static str),
     state: &NativeScrollbarState,
@@ -636,6 +639,7 @@ fn build_native_track_y(
     theme: ScrollbarTheme,
     track_click: TrackClickBehavior,
     corner_gap: f32,
+    scale_factor: f32,
     thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
     let vis = resolve_scrollbar_visuals(
@@ -737,13 +741,14 @@ fn build_native_track_y(
             },
             render_geom.thumb_start,
             vis.thumb_color,
+            scale_factor,
             thumb_renderer,
         ));
     }
     track
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn build_native_track_x(
     track_id: (ElementId, &'static str),
     state: &NativeScrollbarState,
@@ -753,6 +758,7 @@ fn build_native_track_x(
     theme: ScrollbarTheme,
     track_click: TrackClickBehavior,
     corner_gap: f32,
+    scale_factor: f32,
     thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
     let vis = resolve_scrollbar_visuals(
@@ -854,6 +860,7 @@ fn build_native_track_x(
             },
             render_geom.thumb_start,
             vis.thumb_color,
+            scale_factor,
             thumb_renderer,
         ));
     }

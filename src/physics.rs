@@ -65,6 +65,7 @@ pub struct ScrollPhysics {
     current: f64,
     target: f64,
     max_offset: f64,
+    direct_pixel_scroll: bool,
     tween: Option<ProgrammaticTween>,
     config: SmoothScrollConfig,
 }
@@ -77,9 +78,30 @@ impl ScrollPhysics {
             current: 0.0,
             target: 0.0,
             max_offset: 0.0,
+            direct_pixel_scroll: false,
             tween: None,
             config,
         }
+    }
+
+    /// Enables or disables immediate `1:1` response for [`WheelDelta::Pixels`] gestures
+    /// (ideal for continuous OS trackpads that already supply smooth inertial deltas),
+    /// while keeping exponential smoothing for [`WheelDelta::Lines`] and programmatic `scroll_to` tweens.
+    pub fn set_direct_pixel_scroll(&mut self, direct: bool) {
+        self.direct_pixel_scroll = direct;
+    }
+
+    /// Builder variant of [`ScrollPhysics::set_direct_pixel_scroll`].
+    #[must_use]
+    pub const fn with_direct_pixel_scroll(mut self, direct: bool) -> Self {
+        self.direct_pixel_scroll = direct;
+        self
+    }
+
+    /// Returns `true` when [`WheelDelta::Pixels`] bypasses exponential smoothing.
+    #[must_use]
+    pub const fn direct_pixel_scroll(&self) -> bool {
+        self.direct_pixel_scroll
     }
 
     /// Updates the smoothing configuration in place without resetting offsets.
@@ -277,6 +299,9 @@ impl ScrollPhysics {
         let unclamped = self.target + px;
         let clamped = unclamped.clamp(0.0, self.max_offset);
         self.target = clamped;
+        if self.direct_pixel_scroll && matches!(delta, WheelDelta::Pixels(_)) {
+            self.current = clamped;
+        }
         (unclamped - clamped) as f32
     }
 
@@ -619,5 +644,32 @@ mod tests {
             );
         }
         assert!(!p.is_animating());
+    }
+
+    #[test]
+    fn direct_pixel_scroll_tracks_pixels_immediately_while_smoothing_lines_and_tweens() {
+        let mut p =
+            ScrollPhysics::new(SmoothScrollConfig::default()).with_direct_pixel_scroll(true);
+        p.set_max_offset(2_000.0);
+        assert!(p.direct_pixel_scroll());
+
+        // Trackpad pixel delta updates `current` immediately with no residual animation.
+        let overflow = p.apply_wheel(WheelDelta::Pixels(120.0));
+        assert!(overflow.abs() < f32::EPSILON);
+        assert!((p.current() - 120.0).abs() < 1e-4);
+        assert!(!p.is_animating());
+
+        // Discrete wheel lines still use exponential smoothing.
+        let _ = p.apply_wheel(WheelDelta::Lines(3.0));
+        assert!(p.is_animating());
+        assert!((p.current() - 120.0).abs() < 1e-4);
+        assert!(p.step(1.0 / 120.0));
+        assert!(p.current() > 120.0 && p.current() < p.target());
+
+        // Programmatic `scroll_to` still runs the ease_out_cubic tween.
+        p.scroll_to(1_500.0);
+        assert!(p.is_animating());
+        assert!(p.step(0.10));
+        assert!(p.current() < 1_500.0);
     }
 }

@@ -353,27 +353,45 @@ pub(crate) fn resolve_scrollbar_visuals(
     }
 }
 
-/// Renders either the user's custom thumb renderer or the default styled thumb div.
+/// Snaps a logical pixel coordinate to the physical pixel grid (`scale_factor`).
+#[inline]
+pub(crate) fn snap_to_physical_px(value: f32, scale_factor: f32) -> f32 {
+    let scale = scale_factor.max(1.0);
+    (value * scale).round() / scale
+}
+
+/// Renders either the user's custom thumb renderer or the default styled thumb div,
+/// snapping coordinates and dimensions to the physical pixel grid for `HiDPI` crispness.
 pub(crate) fn render_thumb_element(
-    state: ThumbRenderState,
+    mut state: ThumbRenderState,
     thumb_start: f32,
     thumb_color: Hsla,
+    scale_factor: f32,
     renderer: Option<&ThumbRenderer>,
 ) -> AnyElement {
+    let scale = scale_factor.max(1.0);
+    let min_px = 1.0 / scale;
+    let start = snap_to_physical_px(thumb_start, scale);
+    let length = snap_to_physical_px(state.thumb_length, scale).max(min_px);
+    let thickness = snap_to_physical_px(state.thickness, scale).max(min_px);
+    let margin = snap_to_physical_px(state.theme.margin_right, scale).max(0.0);
+    state.thumb_length = length;
+    state.thickness = thickness;
+
     let base = if state.is_vertical {
         div()
             .absolute()
-            .top(px(thumb_start))
-            .right(px(state.theme.margin_right))
-            .w(px(state.thickness))
-            .h(px(state.thumb_length))
+            .top(px(start))
+            .right(px(margin))
+            .w(px(thickness))
+            .h(px(length))
     } else {
         div()
             .absolute()
-            .left(px(thumb_start))
-            .bottom(px(state.theme.margin_right))
-            .w(px(state.thumb_length))
-            .h(px(state.thickness))
+            .left(px(start))
+            .bottom(px(margin))
+            .w(px(length))
+            .h(px(thickness))
     };
 
     if let Some(render) = renderer {
@@ -1554,6 +1572,7 @@ impl RenderOnce for ScrollArea {
             );
         }
 
+        let scale_factor = window.scale_factor().max(1.0);
         if show_y {
             wrapper = wrapper.child(build_scrollbar_track(
                 track_id,
@@ -1562,6 +1581,7 @@ impl RenderOnce for ScrollArea {
                 theme,
                 self.track_click,
                 corner_gap,
+                scale_factor,
                 self.thumb_renderer.as_ref(),
             ));
         }
@@ -1573,6 +1593,7 @@ impl RenderOnce for ScrollArea {
                 theme,
                 self.track_click,
                 corner_gap,
+                scale_factor,
                 self.thumb_renderer.as_ref(),
             ));
         }
@@ -1703,6 +1724,8 @@ fn handle_area_key(
     }
     let mut inner = handle.inner.borrow_mut();
     let was_animating = inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
+    let prev_target_y = inner.state.target();
+    let prev_target_x = inner.state_x.target();
     let vh = f32::from(inner.gpui_handle.bounds().size.height).max(400.0);
     let go_y = |state: &mut ScrollState, target: f32| {
         if smooth {
@@ -1755,13 +1778,21 @@ fn handle_area_key(
         }
         _ => return false,
     }
+    let moved = (inner.state.target() - prev_target_y).abs() > f32::EPSILON
+        || (inner.state_x.target() - prev_target_x).abs() > f32::EPSILON;
+    let contains = inner.state.chaining() == ScrollChaining::Contain;
+    if !moved && !contains {
+        return false;
+    }
     if !smooth {
         let x = inner.state_x.offset();
         let y = inner.state.offset();
         inner.gpui_handle.set_offset(point(px(-x), px(-y)));
     }
-    wake_frame_clock(&mut inner.last_tick, was_animating);
-    window.refresh();
+    if moved {
+        wake_frame_clock(&mut inner.last_tick, was_animating);
+        window.refresh();
+    }
     true
 }
 
@@ -1867,7 +1898,7 @@ fn handle_drag_end(handle: &ScrollAreaHandle, window: &mut Window) {
     }
 }
 
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn build_horizontal_track(
     track_id: (ElementId, &'static str),
     handle: &ScrollAreaHandle,
@@ -1875,6 +1906,7 @@ fn build_horizontal_track(
     theme: ScrollbarTheme,
     track_click: TrackClickBehavior,
     corner_gap: f32,
+    scale_factor: f32,
     thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
     let vis = resolve_scrollbar_visuals(
@@ -1988,6 +2020,7 @@ fn build_horizontal_track(
             },
             render_geom.thumb_start,
             vis.thumb_color,
+            scale_factor,
             thumb_renderer,
         ));
     }
@@ -2025,7 +2058,7 @@ pub(crate) fn build_edge_shadow(
     if top { base.top_0() } else { base.bottom_0() }
 }
 
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn build_scrollbar_track(
     track_id: (ElementId, &'static str),
     handle: &ScrollAreaHandle,
@@ -2033,6 +2066,7 @@ fn build_scrollbar_track(
     theme: ScrollbarTheme,
     track_click: TrackClickBehavior,
     corner_gap: f32,
+    scale_factor: f32,
     thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
     let vis = resolve_scrollbar_visuals(
@@ -2149,6 +2183,7 @@ fn build_scrollbar_track(
             },
             render_geom.thumb_start,
             vis.thumb_color,
+            scale_factor,
             thumb_renderer,
         ));
     }

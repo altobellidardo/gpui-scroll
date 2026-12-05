@@ -263,6 +263,25 @@ impl ScrollState {
         self.physics.set_config(config);
     }
 
+    /// Enables or disables immediate `1:1` response for [`WheelDelta::Pixels`] gestures
+    /// while keeping smooth interpolation for [`WheelDelta::Lines`] and programmatic `scroll_to`.
+    #[must_use]
+    pub fn with_direct_pixel_scroll(mut self, direct: bool) -> Self {
+        self.physics.set_direct_pixel_scroll(direct);
+        self
+    }
+
+    /// Updates direct pixel scrolling mode in place.
+    pub fn set_direct_pixel_scroll(&mut self, direct: bool) {
+        self.physics.set_direct_pixel_scroll(direct);
+    }
+
+    /// Returns `true` when [`WheelDelta::Pixels`] bypasses exponential smoothing.
+    #[must_use]
+    pub const fn direct_pixel_scroll(&self) -> bool {
+        self.physics.direct_pixel_scroll()
+    }
+
     /// Configures overlay scrollbar style.
     #[must_use]
     pub fn with_scrollbar_style(mut self, style: ScrollbarStyle) -> Self {
@@ -285,6 +304,12 @@ impl ScrollState {
     /// Updates nested scroll chaining behavior in place without cloning.
     pub fn set_chaining(&mut self, chaining: ScrollChaining) {
         self.chaining = chaining;
+    }
+
+    /// Returns the active [`ScrollChaining`] mode.
+    #[must_use]
+    pub const fn chaining(&self) -> ScrollChaining {
+        self.chaining
     }
 
     /// Enables or disables `StickToBottom` behavior.

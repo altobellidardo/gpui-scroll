@@ -188,6 +188,14 @@ impl VirtualMetrics {
         }
     }
 
+    /// Shrinks the internal `heights` and Fenwick tree buffers as closely as possible to
+    /// the current item count, releasing retained heap memory after clearing or filtering
+    /// a large list.
+    pub fn shrink_to_fit(&mut self) {
+        self.heights.shrink_to_fit();
+        self.fenwick.shrink_to_fit();
+    }
+
     /// Prepends `count` items (initialized to `estimated_height`) to the start of the list,
     /// preserving all existing measured heights at shifted indices.
     ///
@@ -802,6 +810,18 @@ mod tests {
             metrics.fenwick.capacity()
         );
         assert!((metrics.total_height() - 480.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn shrink_to_fit_releases_excess_capacity() {
+        let mut metrics = VirtualMetrics::new(50_000, 48.0);
+        metrics.resize(20_000); // Below 4x auto-shrink threshold, still retains 50k capacity
+        assert!(metrics.heights.capacity() >= 50_000);
+        metrics.shrink_to_fit();
+        assert!(metrics.heights.capacity() < 25_000);
+        assert!(metrics.fenwick.capacity() < 25_000);
+        assert_eq!(metrics.len(), 20_000);
+        assert!((metrics.total_height_f64() - 960_000.0).abs() < 1e-6);
     }
 
     #[test]
