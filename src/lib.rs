@@ -11,7 +11,7 @@
 //! its **GPUI rendering layer** (enabled by default via the `gpui` feature):
 //!
 //! - [`physics`]: Frame-rate independent smooth scrolling, wheel normalization,
-//!   interruptible `ease_out_cubic` programmatic tweens, and `rubber_band` math.
+//!   and interruptible `ease_out_cubic` programmatic tweens.
 //! - [`scrollbar`]: Thumb geometry, min-size clamping, drag-to-offset mapping,
 //!   and auto-hide opacity state machine.
 //! - [`mod@virtual_list`]: Fenwick-tree backed [`VirtualMetrics`] (`O(log n)` updates,
@@ -94,5 +94,7 @@ pub use gpui_virtual::{ScrollbarMarker, VirtualList, VirtualListHandle, virtual_
 pub use physics::{ScrollPhysics, SmoothScrollConfig, WheelDelta};
 pub use scrollbar::{ScrollbarGeometry, ScrollbarStyle, ScrollbarVisibility};
 pub use state::{EdgeThresholdTracker, ScrollChaining, ScrollLatching, ScrollState, StickToBottom};
-pub use timeline::{Easing, ScrollRange, ScrollTimeline, ViewRange, ViewTimeline, lerp};
+pub use timeline::{
+    Easing, ScrollRange, ScrollTimeline, TimelineCache, ViewRange, ViewTimeline, lerp,
+};
 pub use virtual_list::{ScrollAlign, ScrollSnap, StickyHeaderLayout, VirtualMetrics};

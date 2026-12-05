@@ -104,6 +104,7 @@ pub enum ScrollRange {
 pub struct ScrollTimeline {
     offset: f32,
     max_offset: f32,
+    normalized_offset: f32,
     reduced_motion: bool,
 }
 
@@ -121,9 +122,15 @@ impl ScrollTimeline {
         } else {
             0.0
         };
+        let normalized_offset = if safe_max > 0.0 {
+            (safe_offset / safe_max).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         Self {
             offset: safe_offset,
             max_offset: safe_max,
+            normalized_offset,
             reduced_motion: false,
         }
     }
@@ -159,14 +166,7 @@ impl ScrollTimeline {
         }
         match range {
             ScrollRange::Pixels(r) => normalize_range(self.offset, r.start, r.end),
-            ScrollRange::Percent(r) => {
-                let p = if self.max_offset > 0.0 {
-                    (self.offset / self.max_offset).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                normalize_range(p, r.start, r.end)
-            }
+            ScrollRange::Percent(r) => normalize_range(self.normalized_offset, r.start, r.end),
         }
     }
 
@@ -245,6 +245,19 @@ impl ViewTimeline {
         self
     }
 
+    /// Returns `true` when any part of the item intersects the viewport (`[scroll_offset, scroll_offset + viewport_height]`).
+    ///
+    /// Use this as an `O(1)` viewport-culling guard before evaluating easings or rebuilding
+    /// styles for large subscriber lists (1,000+ scroll-driven elements).
+    #[inline]
+    #[must_use]
+    pub fn is_visible(&self) -> bool {
+        self.viewport_height > 0.0
+            && self.item_height > 0.0
+            && self.item_top + self.item_height > self.scroll_offset
+            && self.item_top < self.scroll_offset + self.viewport_height
+    }
+
     /// Computes normalized progress (`0.0..=1.0`) for the requested [`ViewRange`].
     #[inline]
     #[must_use]
@@ -307,13 +320,95 @@ impl ViewTimeline {
         if self.viewport_height <= 0.0 || self.item_height <= 0.0 {
             return 0.0;
         }
+        let item_bottom = self.item_top + self.item_height;
+        let viewport_bottom = self.scroll_offset + self.viewport_height;
+        // Fast O(1) viewport culling: completely above or below the viewport -> 0.0.
+        if item_bottom <= self.scroll_offset || self.item_top >= viewport_bottom {
+            return 0.0;
+        }
+        // Fast O(1) resting phase: completely inside the viewport -> 1.0 (skips both easings).
+        if self.item_top >= self.scroll_offset && item_bottom <= viewport_bottom {
+            return 1.0;
+        }
         let inv_h = 1.0 / self.item_height;
         let enter_start = self.item_top - self.viewport_height;
         let entry_raw = ((self.scroll_offset - enter_start) * inv_h).clamp(0.0, 1.0);
         let exit_raw = ((self.scroll_offset - self.item_top) * inv_h).clamp(0.0, 1.0);
-        let entry = easing.apply(entry_raw);
-        let exit = easing.apply(exit_raw);
+        let entry = if entry_raw >= 1.0 {
+            1.0
+        } else {
+            easing.apply(entry_raw)
+        };
+        let exit = if exit_raw <= 0.0 {
+            0.0
+        } else {
+            easing.apply(exit_raw)
+        };
         (entry * (1.0 - exit)).clamp(0.0, 1.0)
+    }
+}
+
+/// Lightweight per-subscriber progress cache for skipping redundant style rebuilds
+/// when a scroll-driven value has not changed since the previous frame.
+///
+/// Call [`TimelineCache::invalidate`] whenever layout geometry changes (for example,
+/// viewport resize or list reordering) so the next sample is guaranteed to emit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TimelineCache {
+    last_value: Option<f32>,
+    epsilon: f32,
+}
+
+impl Default for TimelineCache {
+    fn default() -> Self {
+        Self::new(1e-4)
+    }
+}
+
+impl TimelineCache {
+    /// Creates a new empty cache with the given change threshold `epsilon` (`>= 0.0`).
+    #[must_use]
+    pub const fn new(epsilon: f32) -> Self {
+        let eps = if epsilon > 0.0 { epsilon } else { 0.0 };
+        Self {
+            last_value: None,
+            epsilon: eps,
+        }
+    }
+
+    /// Updates the cache with `value` and returns `Some(value)` only if it differs
+    /// from the previously cached value by more than `epsilon` (or if invalidated).
+    #[inline]
+    pub fn update(&mut self, value: f32) -> Option<f32> {
+        if !value.is_finite() {
+            return None;
+        }
+        if let Some(prev) = self.last_value
+            && (value - prev).abs() <= self.epsilon
+        {
+            return None;
+        }
+        self.last_value = Some(value);
+        Some(value)
+    }
+
+    /// Returns the most recently committed value, if any.
+    #[inline]
+    #[must_use]
+    pub const fn last(&self) -> Option<f32> {
+        self.last_value
+    }
+
+    /// Invalidates the cached value so the next [`TimelineCache::update`] always emits.
+    #[inline]
+    pub fn invalidate(&mut self) {
+        self.last_value = None;
+    }
+
+    /// Alias for [`TimelineCache::invalidate`].
+    #[inline]
+    pub fn reset(&mut self) {
+        self.invalidate();
     }
 }
 
@@ -376,5 +471,51 @@ mod tests {
         // Reduced motion keeps opacity at 1.0 even while entering
         let reduced = entering.with_reduced_motion(true);
         assert!((reduced.entry_exit_opacity(Easing::EaseOutCubic) - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn view_timeline_culling_and_cache_invalidation() {
+        let above = ViewTimeline::new(0.0, 100.0, 500.0, 400.0);
+        assert!(!above.is_visible());
+        assert!(above.entry_exit_opacity(Easing::EaseOutCubic).abs() < f32::EPSILON);
+
+        let below = ViewTimeline::new(1000.0, 100.0, 500.0, 400.0);
+        assert!(!below.is_visible());
+        assert!(below.entry_exit_opacity(Easing::EaseOutCubic).abs() < f32::EPSILON);
+
+        let inside = ViewTimeline::new(600.0, 100.0, 500.0, 400.0);
+        assert!(inside.is_visible());
+        assert!((inside.entry_exit_opacity(Easing::EaseOutCubic) - 1.0).abs() < f32::EPSILON);
+
+        let mut cache = TimelineCache::default();
+        assert_eq!(cache.update(0.0), Some(0.0));
+        assert_eq!(cache.update(0.0), None);
+        assert_eq!(cache.update(0.5), Some(0.5));
+        cache.invalidate();
+        assert_eq!(cache.update(0.5), Some(0.5));
+    }
+
+    #[test]
+    fn timeline_cache_tracks_epsilon_and_invalidation() {
+        let mut cache = TimelineCache::new(0.01);
+        assert_eq!(cache.last(), None);
+
+        // First update always emits.
+        assert_eq!(cache.update(0.25), Some(0.25));
+        assert_eq!(cache.last(), Some(0.25));
+
+        // Identical value and values within epsilon are suppressed.
+        assert_eq!(cache.update(0.25), None);
+        assert_eq!(cache.update(0.255), None);
+        assert_eq!(cache.update(0.241), None);
+
+        // Exceeding epsilon emits and updates cached baseline.
+        assert_eq!(cache.update(0.30), Some(0.30));
+        assert_eq!(cache.last(), Some(0.30));
+
+        // After invalidate(), even the exact same value emits again.
+        cache.invalidate();
+        assert_eq!(cache.last(), None);
+        assert_eq!(cache.update(0.30), Some(0.30));
     }
 }

@@ -41,7 +41,7 @@ impl Default for ScrollbarStyle {
 ///
 /// Guarantees that the thumb stays strictly within the track bounds even when
 /// `scroll_offset` momentarily overshoots `0..=max_offset` (e.g. during
-/// bottom-aligned list updates or rubber-band overscroll).
+/// bottom-aligned list updates or rapid content resizes).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollbarGeometry {
     /// Start coordinate of the thumb relative to the track origin.

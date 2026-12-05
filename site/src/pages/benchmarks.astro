@@ -2,11 +2,13 @@
 import Layout from '../layouts/Layout.astro';
 
 const benchmarks = [
-  { name: 'ScrollState::tick + ScrollbarGeometry', time: '9.7 ns', pct: 8, note: '120–360Hz invariant (exp2)' },
-  { name: 'VirtualMetrics::visible_range (1M rows)', time: '50.9 ns', pct: 38, note: 'L1 sequential + O(log n)' },
-  { name: 'VirtualMetrics::active_sticky_header (1M)', time: '70.7 ns', pct: 54, note: '76x faster (O(log N + log K))' },
-  { name: 'ViewTimeline::entry_exit_opacity', time: '0.52 ns', pct: 2, note: '30x faster unified path' },
-  { name: 'VirtualMetrics::new (100k rows)', time: '87.3 µs', pct: 68, note: 'Sequential Fenwick fill' },
+  { name: 'ScrollState::tick + ScrollbarGeometry', time: '17.5 ns', pct: 18, note: 'f64 60–360Hz invariant (exp2)' },
+  { name: 'VirtualMetrics::visible_range_with_origin (1M)', time: '44.8 ns', pct: 45, note: 'Single-pass range + top_index + start_y' },
+  { name: 'VirtualMetrics::active_sticky_header (1M)', time: '54.3 ns', pct: 54, note: 'O(log N + log K) binary search' },
+  { name: 'VirtualMetrics::resize append (1M rows)', time: '14.9 ns', pct: 15, note: 'O(1) amortized Fenwick tail' },
+  { name: 'ViewTimeline::entry_exit_opacity', time: '0.37 ns', pct: 2, note: 'O(1) viewport culling fast-path' },
+  { name: 'ViewTimeline 1k subscribers (culled + cached)', time: '2.28 µs', pct: 32, note: '2.3 ns / item (0.027% of 120 FPS)' },
+  { name: 'VirtualMetrics::new (100k rows)', time: '74.3 µs', pct: 68, note: 'Sequential Fenwick fill' },
 ];
 ---
 
@@ -19,7 +21,7 @@ const benchmarks = [
         </h1>
         <p class="max-w-[60ch] text-sm leading-relaxed text-ink-secondary">
           Measured on the headless pure-Rust core (<code class="font-mono text-xs text-ink">cargo bench --no-default-features</code>).
-          Total scroll overhead is <span class="font-mono text-xs text-ink">~130 ns / frame</span> out of an 8,333,333 ns budget at 120 FPS (&lt; 0.002%).
+          Total scroll overhead is <span class="font-mono text-xs text-ink">~120 ns / frame</span> out of an 8,333,333 ns budget at 120 FPS (&lt; 0.002%).
         </p>
       </header>
 
@@ -66,7 +68,7 @@ const benchmarks = [
         </div>
         <div class="rounded-xl border border-[var(--border-hairline)] bg-surface p-4">
           <dt class="text-ink-muted">Test Suite</dt>
-          <dd class="mt-1 font-mono text-ink">31 unit + 6 doctests</dd>
+          <dd class="mt-1 font-mono text-ink">48 unit + 6 doctests</dd>
         </div>
         <div class="rounded-xl border border-[var(--border-hairline)] bg-surface p-4">
           <dt class="text-ink-muted">Platforms</dt>

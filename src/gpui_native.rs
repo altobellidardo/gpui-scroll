@@ -12,14 +12,15 @@ use std::time::Instant;
 use gpui::{
     AnyElement, App, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
     RenderOnce, ScrollHandle, StatefulInteractiveElement, StyleRefinement, Styled,
-    UniformListScrollHandle, Window, div, point, px,
+    UniformListScrollHandle, Window, div, hsla, point, px, relative,
 };
 
 use crate::gpui_ext::{
     PageHoldState, ScrollAreaHandle, ScrollAxis, ScrollbarLayout, ScrollbarTheme, ThumbRenderState,
-    ThumbRenderer, TrackClickBehavior, build_window_drag_capture, compute_track_click_target,
-    geometry_with_corner_gap, page_hold_should_continue, render_thumb_element,
-    schedule_auto_hide_timer, spawn_page_hold_repeat, step_hover,
+    ThumbRenderer, TrackClickBehavior, attach_vertical_shadows, build_window_drag_capture,
+    compute_track_click_target, geometry_with_corner_gap, impl_scrollbar_builders,
+    page_hold_should_continue, render_thumb_element, schedule_auto_hide_timer,
+    spawn_page_hold_repeat, step_hover,
 };
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle, ScrollbarVisibility};
 
@@ -163,9 +164,9 @@ impl NativeScrollbarState {
     ) -> NativeSnapshot {
         let mut inner = self.inner.borrow_mut();
         let now = Instant::now();
-        let raw_dt_secs = inner
-            .last_tick
-            .map_or(0.0_f32, |prev| prev.elapsed().as_secs_f32().max(0.0));
+        let raw_dt_secs = inner.last_tick.map_or(0.0_f32, |prev| {
+            now.saturating_duration_since(prev).as_secs_f32()
+        });
         let dt_secs = raw_dt_secs.min(0.05);
         let raw_dt_ms = raw_dt_secs * 1000.0;
         let hover_step = if dt_secs > 0.0 { dt_secs / 0.10 } else { 0.0 };
@@ -263,15 +264,18 @@ impl NativeScrollbarState {
 
         NativeSnapshot {
             y: NativeAxisSnap {
+                offset: off_y,
                 geom: geom_y,
                 opacity: inner.y.visibility.opacity(),
                 track: inner.y,
             },
             x: NativeAxisSnap {
+                offset: off_x,
                 geom: geom_x,
                 opacity: inner.x.visibility.opacity(),
                 track: inner.x,
             },
+            style,
             page_holding: inner.page_hold.active,
         }
     }
@@ -279,6 +283,7 @@ impl NativeScrollbarState {
 
 #[derive(Clone, Copy)]
 struct NativeAxisSnap {
+    offset: f32,
     geom: ScrollbarGeometry,
     opacity: f32,
     track: NativeTrackState,
@@ -288,6 +293,7 @@ struct NativeAxisSnap {
 struct NativeSnapshot {
     y: NativeAxisSnap,
     x: NativeAxisSnap,
+    style: ScrollbarStyle,
     page_holding: bool,
 }
 
@@ -300,6 +306,9 @@ pub struct ScrollbarWrapper {
     axis: ScrollAxis,
     layout: ScrollbarLayout,
     track_click: TrackClickBehavior,
+    scroll_shadows: bool,
+    shadow_color: Hsla,
+    shadow_height: f32,
     theme: ScrollbarTheme,
     thumb_renderer: Option<ThumbRenderer>,
     style: StyleRefinement,
@@ -313,16 +322,19 @@ impl ScrollbarWrapper {
         axis: ScrollAxis,
         child: impl IntoElement,
     ) -> Self {
-        // Default to `size_full()` so `.with_scrollbar(...)` never collapses in flex
-        // layouts; callers can still override width/height via `Styled` methods.
-        let mut default_box = div().size_full();
-        let default_style = std::mem::take(default_box.style());
+        // Default to `size_full()` directly on `StyleRefinement` (no temporary `div()` allocation).
+        let mut default_style = StyleRefinement::default();
+        default_style.size.width = Some(relative(1.0).into());
+        default_style.size.height = Some(relative(1.0).into());
         Self {
             id: id.into(),
             handle,
             axis,
             layout: ScrollbarLayout::Overlay,
             track_click: TrackClickBehavior::Jump,
+            scroll_shadows: false,
+            shadow_color: hsla(0.0, 0.0, 0.0, 0.55),
+            shadow_height: 32.0,
             theme: ScrollbarTheme::default(),
             thumb_renderer: None,
             style: default_style,
@@ -330,80 +342,28 @@ impl ScrollbarWrapper {
         }
     }
 
-    /// Sets the full [`ScrollbarTheme`] preset or custom theme.
+    /// Enables or disables subtle top/bottom edge shadows indicating hidden scrollable content.
     #[must_use]
-    pub const fn scrollbar_theme(mut self, theme: ScrollbarTheme) -> Self {
-        self.theme = theme;
+    pub const fn scroll_shadows(mut self, enabled: bool) -> Self {
+        self.scroll_shadows = enabled;
         self
     }
 
-    /// Selects whether scrollbars float (`Overlay`) or reserve a gutter (`Reserved`).
+    /// Sets the base color for the top/bottom scroll edge shadows.
     #[must_use]
-    pub const fn scrollbar_layout(mut self, layout: ScrollbarLayout) -> Self {
-        self.layout = layout;
+    pub const fn shadow_color(mut self, color: Hsla) -> Self {
+        self.shadow_color = color;
         self
     }
 
-    /// Controls track-click behavior (`Jump` to click or `Page` up/down).
+    /// Sets the height (in pixels) of the top/bottom scroll edge shadows.
     #[must_use]
-    pub const fn track_click(mut self, behavior: TrackClickBehavior) -> Self {
-        self.track_click = behavior;
+    pub const fn shadow_height(mut self, height: f32) -> Self {
+        self.shadow_height = height;
         self
     }
 
-    /// Tailwind-style shortcut: sets idle and hover scrollbar thickness in pixels.
-    #[must_use]
-    pub const fn scrollbar_w(mut self, idle: f32, hover: f32) -> Self {
-        self.theme.thickness = idle;
-        self.theme.hover_thickness = hover;
-        self
-    }
-
-    /// Tailwind-style shortcut: sets the scrollbar thumb color.
-    #[must_use]
-    pub const fn scrollbar_thumb(mut self, color: Hsla) -> Self {
-        self.theme.thumb_color = color;
-        self
-    }
-
-    /// Tailwind-style shortcut: sets the scrollbar track background color.
-    #[must_use]
-    pub const fn scrollbar_track(mut self, color: Hsla) -> Self {
-        self.theme.track_color = color;
-        self
-    }
-
-    /// Tailwind-style shortcut: sets the scrollbar thumb border radius in pixels.
-    #[must_use]
-    pub const fn scrollbar_rounded(mut self, radius: f32) -> Self {
-        self.theme.border_radius = radius;
-        self
-    }
-
-    /// Tailwind-style shortcut: enables or disables auto-hide when idle.
-    #[must_use]
-    pub const fn scrollbar_auto_hide(mut self, auto_hide: bool) -> Self {
-        self.theme.always_visible = !auto_hide;
-        self
-    }
-
-    /// Tailwind-style shortcut: sets the margin between the thumb and container edge.
-    #[must_use]
-    pub const fn scrollbar_margin(mut self, margin: f32) -> Self {
-        self.theme.margin_right = margin;
-        self
-    }
-
-    /// Sets a custom renderer for the scrollbar thumb (e.g. custom gradients, grips, or
-    /// design-system thumbs).
-    #[must_use]
-    pub fn render_thumb<E: IntoElement>(
-        mut self,
-        renderer: impl Fn(ThumbRenderState) -> E + 'static,
-    ) -> Self {
-        self.thumb_renderer = Some(Rc::new(move |state| renderer(state).into_any_element()));
-        self
-    }
+    impl_scrollbar_builders!();
 }
 
 impl Styled for ScrollbarWrapper {
@@ -448,9 +408,6 @@ impl RenderOnce for ScrollbarWrapper {
         }
         let content_box = content_box.child(self.child);
 
-        let move_state = state.clone();
-        let move_handle = self.handle.clone();
-        let up_state = state.clone();
         let up_fast_state = state.clone();
 
         let mut outer = div();
@@ -466,6 +423,9 @@ impl RenderOnce for ScrollbarWrapper {
             .child(content_box);
 
         if snap.y.track.dragging || snap.x.track.dragging || snap.page_holding {
+            let move_state = state.clone();
+            let move_handle = self.handle.clone();
+            let up_state = state.clone();
             wrapper = wrapper.child(build_window_drag_capture(
                 move |event, window| {
                     handle_native_drag_move(&move_state, &move_handle, event, window);
@@ -474,12 +434,24 @@ impl RenderOnce for ScrollbarWrapper {
             ));
         }
 
+        if self.scroll_shadows && show_y {
+            let dist_bottom = (snap.y.geom.max_offset - snap.y.offset).max(0.0);
+            wrapper = attach_vertical_shadows(
+                wrapper,
+                snap.y.offset,
+                dist_bottom,
+                self.shadow_height,
+                self.shadow_color,
+            );
+        }
+
         if show_y {
             wrapper = wrapper.child(build_native_track_y(
                 (self.id.clone(), "native-sb-y"),
                 &state,
                 &self.handle,
                 snap.y,
+                snap.style,
                 theme,
                 self.track_click,
                 corner_gap,
@@ -492,6 +464,7 @@ impl RenderOnce for ScrollbarWrapper {
                 &state,
                 &self.handle,
                 snap.x,
+                snap.style,
                 theme,
                 self.track_click,
                 corner_gap,
@@ -688,21 +661,25 @@ fn build_native_track_y(
     state: &NativeScrollbarState,
     gpui_handle: &ScrollHandle,
     snap: NativeAxisSnap,
+    style: ScrollbarStyle,
     theme: ScrollbarTheme,
     track_click: TrackClickBehavior,
     corner_gap: f32,
     thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
+    let effective_opacity = if theme.always_visible {
+        1.0
+    } else {
+        snap.opacity
+    };
     let (thumb_w, thumb_color, track_color) = resolve_track_colors(snap, theme);
     let hover_state = state.clone();
     let down_state = state.clone();
     let down_handle = gpui_handle.clone();
 
-    let style = state.inner.borrow().style;
-    let render_geom =
-        geometry_with_corner_gap(snap.geom, snap.track.last_offset, corner_gap, &style);
+    let render_geom = geometry_with_corner_gap(snap.geom, snap.offset, corner_gap, &style);
 
-    div()
+    let mut track = div()
         .id(track_id)
         .absolute()
         .top_0()
@@ -773,17 +750,14 @@ fn build_native_track_y(
                 });
             }
             window.refresh();
-        })
-        .child(render_thumb_element(
+        });
+    if effective_opacity > 0.001 {
+        track = track.child(render_thumb_element(
             ThumbRenderState {
                 is_vertical: true,
                 thumb_length: render_geom.thumb_length,
                 thickness: thumb_w,
-                opacity: if theme.always_visible {
-                    1.0
-                } else {
-                    snap.track.visibility.opacity()
-                },
+                opacity: effective_opacity,
                 hover_progress: snap.track.hover_progress,
                 hovered: snap.track.hovered,
                 dragging: snap.track.dragging,
@@ -792,7 +766,9 @@ fn build_native_track_y(
             render_geom.thumb_start,
             thumb_color,
             thumb_renderer,
-        ))
+        ));
+    }
+    track
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -801,21 +777,25 @@ fn build_native_track_x(
     state: &NativeScrollbarState,
     gpui_handle: &ScrollHandle,
     snap: NativeAxisSnap,
+    style: ScrollbarStyle,
     theme: ScrollbarTheme,
     track_click: TrackClickBehavior,
     corner_gap: f32,
     thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
+    let effective_opacity = if theme.always_visible {
+        1.0
+    } else {
+        snap.opacity
+    };
     let (thumb_h, thumb_color, track_color) = resolve_track_colors(snap, theme);
     let hover_state = state.clone();
     let down_state = state.clone();
     let down_handle = gpui_handle.clone();
 
-    let style = state.inner.borrow().style;
-    let render_geom =
-        geometry_with_corner_gap(snap.geom, snap.track.last_offset, corner_gap, &style);
+    let render_geom = geometry_with_corner_gap(snap.geom, snap.offset, corner_gap, &style);
 
-    div()
+    let mut track = div()
         .id(track_id)
         .absolute()
         .left_0()
@@ -886,17 +866,14 @@ fn build_native_track_x(
                 });
             }
             window.refresh();
-        })
-        .child(render_thumb_element(
+        });
+    if effective_opacity > 0.001 {
+        track = track.child(render_thumb_element(
             ThumbRenderState {
                 is_vertical: false,
                 thumb_length: render_geom.thumb_length,
                 thickness: thumb_h,
-                opacity: if theme.always_visible {
-                    1.0
-                } else {
-                    snap.track.visibility.opacity()
-                },
+                opacity: effective_opacity,
                 hover_progress: snap.track.hover_progress,
                 hovered: snap.track.hovered,
                 dragging: snap.track.dragging,
@@ -905,5 +882,7 @@ fn build_native_track_x(
             render_geom.thumb_start,
             thumb_color,
             thumb_renderer,
-        ))
+        ));
+    }
+    track
 }

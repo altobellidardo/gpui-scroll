@@ -82,6 +82,17 @@ impl ScrollPhysics {
         }
     }
 
+    /// Updates the smoothing configuration in place without resetting offsets.
+    pub fn set_config(&mut self, config: SmoothScrollConfig) {
+        self.config = config;
+    }
+
+    /// Snaps `current` directly to `target` without advancing any other state.
+    pub fn settle_position(&mut self) {
+        self.current = self.target;
+        self.tween = None;
+    }
+
     /// Returns the active configuration.
     #[must_use]
     pub const fn config(&self) -> SmoothScrollConfig {
@@ -195,28 +206,37 @@ impl ScrollPhysics {
 
     /// Updates `target` without restarting an active programmatic tween's timer.
     pub fn retarget(&mut self, offset: f32) {
+        self.retarget_f64(f64::from(offset));
+    }
+
+    /// Updates `target` (`f64`) without restarting an active programmatic tween's timer.
+    #[inline]
+    pub fn retarget_f64(&mut self, offset: f64) {
         if !offset.is_finite() {
             return;
         }
-        self.target = f64::from(offset).clamp(0.0, self.max_offset);
+        self.target = offset.clamp(0.0, self.max_offset);
     }
 
     /// Adjusts `current` and/or `target` for scroll anchoring when an item at
     /// `item_top` changes height by `delta` without cancelling an in-flight animation.
     pub fn apply_anchor(&mut self, item_top: f32, delta: f32) {
+        self.apply_anchor_f64(f64::from(item_top), f64::from(delta));
+    }
+
+    /// Adjusts `current` and/or `target` in `f64` precision for scroll anchoring.
+    pub fn apply_anchor_f64(&mut self, item_top: f64, delta: f64) {
         if !item_top.is_finite() || !delta.is_finite() || delta == 0.0 {
             return;
         }
-        let top = f64::from(item_top);
-        let d = f64::from(delta);
-        if top < self.current {
-            self.current = (self.current + d).clamp(0.0, self.max_offset);
+        if item_top < self.current {
+            self.current = (self.current + delta).clamp(0.0, self.max_offset);
             if let Some(tween) = &mut self.tween {
-                tween.start = (tween.start + d).clamp(0.0, self.max_offset);
+                tween.start = (tween.start + delta).clamp(0.0, self.max_offset);
             }
         }
-        if top < self.target {
-            self.target = (self.target + d).clamp(0.0, self.max_offset);
+        if item_top < self.target {
+            self.target = (self.target + delta).clamp(0.0, self.max_offset);
         }
     }
 
@@ -316,25 +336,13 @@ impl ScrollPhysics {
     #[inline]
     #[must_use]
     pub fn is_animating(&self) -> bool {
-        self.tween.is_some()
-            || (self.target - self.current).abs() > f64::from(self.config.stop_epsilon)
+        let eps = if self.config.stop_epsilon.is_finite() {
+            f64::from(self.config.stop_epsilon.max(0.0))
+        } else {
+            0.2
+        };
+        self.tween.is_some() || (self.target - self.current).abs() > eps
     }
-}
-
-/// Applies iOS/macOS-style rubber-band resistance to an overscroll distance.
-///
-/// `overscroll` is the signed distance past the boundary, and `dimension` is the
-/// viewport size along the scroll axis.
-#[must_use]
-pub fn rubber_band(overscroll: f32, dimension: f32) -> f32 {
-    if !overscroll.is_finite() || !dimension.is_finite() || dimension <= 0.0 || overscroll == 0.0 {
-        return 0.0;
-    }
-    let sign = overscroll.signum();
-    let abs = overscroll.abs();
-    let c = 0.55_f32;
-    let resisted = (abs * dimension * c) / (dimension + c * abs);
-    sign * resisted
 }
 
 #[cfg(test)]
@@ -364,15 +372,6 @@ mod tests {
         let overflow = physics.apply_wheel(WheelDelta::Pixels(150.0));
         assert!((physics.target() - 100.0).abs() < f32::EPSILON);
         assert!((overflow - 50.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn rubber_band_is_monotonic_and_bounded() {
-        let small = rubber_band(20.0, 500.0);
-        let large = rubber_band(2000.0, 500.0);
-        assert!(small > 0.0 && small < 20.0);
-        assert!(large > small && large < 500.0);
-        assert!((rubber_band(-20.0, 500.0) + small).abs() < 1e-5);
     }
 
     #[test]

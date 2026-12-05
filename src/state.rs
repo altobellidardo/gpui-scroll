@@ -133,10 +133,15 @@ impl StickToBottom {
 
     /// Updates pinned state based on the user's current scroll position.
     pub fn update_from_scroll(&mut self, offset: f32, max_offset: f32) {
+        self.update_from_scroll_f64(f64::from(offset), f64::from(max_offset));
+    }
+
+    /// Updates pinned state in `f64` precision based on the user's current scroll position.
+    pub fn update_from_scroll_f64(&mut self, offset: f64, max_offset: f64) {
         if !self.enabled {
             return;
         }
-        self.pinned = (max_offset - offset) <= self.threshold_px;
+        self.pinned = (max_offset - offset) <= f64::from(self.threshold_px);
     }
 }
 
@@ -219,8 +224,9 @@ pub struct ScrollState {
     visibility: ScrollbarVisibility,
     chaining: ScrollChaining,
     stick_to_bottom: StickToBottom,
-    viewport_size: f32,
-    content_size: f32,
+    reduced_motion: bool,
+    viewport_size: f64,
+    content_size: f64,
 }
 
 impl Default for ScrollState {
@@ -239,6 +245,7 @@ impl ScrollState {
             visibility: ScrollbarVisibility::new(),
             chaining: ScrollChaining::default(),
             stick_to_bottom: StickToBottom::disabled(),
+            reduced_motion: false,
             viewport_size: 0.0,
             content_size: 0.0,
         }
@@ -247,8 +254,13 @@ impl ScrollState {
     /// Configures smooth scroll physics.
     #[must_use]
     pub fn with_physics(mut self, config: SmoothScrollConfig) -> Self {
-        self.physics = ScrollPhysics::new(config);
+        self.physics.set_config(config);
         self
+    }
+
+    /// Updates smooth scroll physics in place without cloning or resetting offset.
+    pub fn set_physics(&mut self, config: SmoothScrollConfig) {
+        self.physics.set_config(config);
     }
 
     /// Configures overlay scrollbar style.
@@ -256,6 +268,11 @@ impl ScrollState {
     pub fn with_scrollbar_style(mut self, style: ScrollbarStyle) -> Self {
         self.scrollbar_style = style;
         self
+    }
+
+    /// Updates overlay scrollbar style in place without cloning.
+    pub fn set_scrollbar_style(&mut self, style: ScrollbarStyle) {
+        self.scrollbar_style = style;
     }
 
     /// Configures nested scroll chaining behavior.
@@ -277,9 +294,41 @@ impl ScrollState {
         self
     }
 
+    /// Updates `StickToBottom` behavior in place without cloning.
+    pub fn set_stick_to_bottom(&mut self, stick: StickToBottom) {
+        self.stick_to_bottom = stick;
+    }
+
+    /// Enables or disables `prefers-reduced-motion` mode (instant scroll jumps).
+    #[must_use]
+    pub fn with_reduced_motion(mut self, reduced: bool) -> Self {
+        self.set_reduced_motion(reduced);
+        self
+    }
+
+    /// Updates `prefers-reduced-motion` mode in place.
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        self.reduced_motion = reduced;
+        if reduced {
+            let target = self.physics.target_f64();
+            self.physics.jump_to_f64(target);
+        }
+    }
+
+    /// Returns `true` when `prefers-reduced-motion` mode is active.
+    #[must_use]
+    pub const fn reduced_motion(&self) -> bool {
+        self.reduced_motion
+    }
+
     /// Updates viewport and content dimensions, preserving `StickToBottom` if pinned
     /// and bounds actually changed. Non-finite inputs (`NaN`, `±Infinity`) are ignored.
     pub fn update_bounds(&mut self, viewport_size: f32, content_size: f32) {
+        self.update_bounds_f64(f64::from(viewport_size), f64::from(content_size));
+    }
+
+    /// Updates viewport and content dimensions in `f64` precision (supports >16.7M px lists).
+    pub fn update_bounds_f64(&mut self, viewport_size: f64, content_size: f64) {
         if !viewport_size.is_finite() || !content_size.is_finite() {
             return;
         }
@@ -287,16 +336,16 @@ impl ScrollState {
         self.viewport_size = viewport_size.max(0.0);
         self.content_size = content_size.max(0.0);
         let max_offset = (self.content_size - self.viewport_size).max(0.0);
-        self.physics.set_max_offset(max_offset);
+        self.physics.set_max_offset_f64(max_offset);
 
         if self.stick_to_bottom.is_pinned()
             && !self.visibility.is_dragging()
             && (max_offset - prev_max).abs() > 0.5
         {
-            if self.physics.is_animating() {
-                self.physics.retarget(max_offset);
+            if self.physics.is_animating() && !self.reduced_motion {
+                self.physics.retarget_f64(max_offset);
             } else {
-                self.physics.jump_to(max_offset);
+                self.physics.jump_to_f64(max_offset);
             }
         }
     }
@@ -306,9 +355,13 @@ impl ScrollState {
     #[inline]
     pub fn on_wheel(&mut self, delta: WheelDelta) -> f32 {
         let overflow = self.physics.apply_wheel(delta);
+        if self.reduced_motion {
+            let target = self.physics.target_f64();
+            self.physics.jump_to_f64(target);
+        }
         self.visibility.on_scroll_activity();
         self.stick_to_bottom
-            .update_from_scroll(self.physics.target(), self.physics.max_offset());
+            .update_from_scroll_f64(self.physics.target_f64(), self.physics.max_offset_f64());
 
         match self.chaining {
             ScrollChaining::Always => overflow,
@@ -318,26 +371,46 @@ impl ScrollState {
 
     /// Smoothly animates directly to `offset` pixels without applying wheel multipliers.
     pub fn scroll_to(&mut self, offset: f32) {
-        self.physics.scroll_to(offset);
+        self.scroll_to_f64(f64::from(offset));
+    }
+
+    /// Smoothly animates directly to `offset` (`f64`) pixels (or jumps immediately in reduced-motion mode).
+    pub fn scroll_to_f64(&mut self, offset: f64) {
+        if self.reduced_motion {
+            self.physics.jump_to_f64(offset);
+        } else {
+            self.physics.scroll_to_f64(offset);
+        }
         self.visibility.on_scroll_activity();
         self.stick_to_bottom
-            .update_from_scroll(self.physics.target(), self.physics.max_offset());
+            .update_from_scroll_f64(self.physics.target_f64(), self.physics.max_offset_f64());
     }
 
     /// Immediately jumps to `offset` pixels without animation or wheel multipliers.
     ///
     /// Ideal for 1:1 pointer dragging on a scrollbar thumb.
     pub fn jump_to(&mut self, offset: f32) {
-        self.physics.jump_to(offset);
+        self.jump_to_f64(f64::from(offset));
+    }
+
+    /// Immediately jumps to `offset` (`f64`) pixels without animation.
+    pub fn jump_to_f64(&mut self, offset: f64) {
+        self.physics.jump_to_f64(offset);
         self.visibility.on_scroll_activity();
         self.stick_to_bottom
-            .update_from_scroll(self.physics.current(), self.physics.max_offset());
+            .update_from_scroll_f64(self.physics.current_f64(), self.physics.max_offset_f64());
     }
 
     /// Updates the target of an active scroll animation without restarting its timer.
     #[inline]
     pub fn retarget(&mut self, offset: f32) {
         self.physics.retarget(offset);
+    }
+
+    /// Updates the target (`f64`) of an active scroll animation without restarting its timer.
+    #[inline]
+    pub fn retarget_f64(&mut self, offset: f64) {
+        self.physics.retarget_f64(offset);
     }
 
     /// Applies a scroll-anchoring adjustment when an item at `item_top` changes
@@ -347,11 +420,16 @@ impl ScrollState {
         self.physics.apply_anchor(item_top, delta);
     }
 
+    /// Applies a scroll-anchoring adjustment in `f64` precision.
+    #[inline]
+    pub fn apply_anchor_f64(&mut self, item_top: f64, delta: f64) {
+        self.physics.apply_anchor_f64(item_top, delta);
+    }
+
     /// Snaps any in-flight scroll animation directly to its target without advancing
     /// the scrollbar auto-hide fade timer.
     pub fn settle_scroll(&mut self) {
-        let target = self.physics.target();
-        self.physics.jump_to(target);
+        self.physics.settle_position();
     }
 
     /// Advances only the scrollbar auto-hide fade timer by `dt_secs`.
@@ -412,6 +490,12 @@ impl ScrollState {
         self.physics.current_f64()
     }
 
+    /// Returns the maximum valid scroll offset in `f64` precision.
+    #[must_use]
+    pub const fn max_offset_f64(&self) -> f64 {
+        self.physics.max_offset_f64()
+    }
+
     /// Returns `true` if scroll physics (wheel decay or programmatic tween) is currently active.
     ///
     /// Unlike [`ScrollState::tick`], this excludes scrollbar auto-hide fade timers.
@@ -440,8 +524,8 @@ impl ScrollState {
     pub fn scrollbar_geometry(&self) -> ScrollbarGeometry {
         ScrollbarGeometry::compute(
             self.physics.current(),
-            self.viewport_size,
-            self.content_size,
+            self.viewport_size as f32,
+            self.content_size as f32,
             &self.scrollbar_style,
         )
     }
@@ -590,5 +674,24 @@ mod tests {
         state.jump_to(2_000.0);
         state.update_bounds(500.0, 3_000.0);
         assert!((state.offset() - 2_500.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn reduced_motion_jumps_instantly() {
+        let mut state = ScrollState::new().with_reduced_motion(true);
+        state.update_bounds(500.0, 2_000.0);
+
+        state.scroll_to(800.0);
+        assert!(!state.is_scroll_animating());
+        assert!((state.offset() - 800.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn update_bounds_f64_preserves_subpixel_precision_past_50m_px() {
+        let mut state = ScrollState::new();
+        state.update_bounds_f64(600.0, 60_000_000.0);
+        state.jump_to_f64(50_000_000.25);
+        assert!((state.offset_f64() - 50_000_000.25).abs() < 1e-6);
+        assert!((state.max_offset_f64() - 59_999_400.0).abs() < 1e-6);
     }
 }

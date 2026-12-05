@@ -13,10 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gpui_ext` / `gpui_virtual`: Wired Safari/macOS-style gesture scroll latching via `.latching(true)` and `.latching_timeout_ms(...)` with automatic release on intentional pointer movement.
 - `gpui_ext` / `gpui_virtual` / `gpui_native`: Hold-to-repeat paging on empty scrollbar tracks in `TrackClickBehavior::Page` mode (380 ms initial delay, 90 ms repeat interval, stops cleanly once the thumb reaches the pointer or on window-level mouse-up).
 - `scrollbar` / `state`: `ScrollbarVisibility::pending_fade_delay_ms`, `ScrollState::pending_fade_delay_ms`, `ScrollState::target`, and `ScrollState::tick_with_visibility_dt` for zero-frame idle auto-hide scheduling.
+- `state` / `gpui_ext` / `gpui_virtual`: First-class `prefers-reduced-motion` support (`with_reduced_motion` / `set_reduced_motion` / `.reduced_motion(bool)`) that switches smooth scrolling to instant jumps and propagates resting states to `ScrollTimeline` / `ViewTimeline`.
+- `gpui_native`: Added `.scroll_shadows(bool)`, `.shadow_color(...)`, and `.shadow_height(...)` to `ScrollbarWrapper`.
+- `virtual_list`: Added `VirtualMetrics::visible_range_with_origin_f64`, `VirtualMetrics::active_sticky_header_at`, and `f64` query variants (`visible_range_f64`, `index_at_offset_f64`, `offset_for_index_f64`, `item_offset_f64`, `total_height_f64`) for sub-pixel accuracy past 16.7M px.
+- `timeline`: Added `ViewTimeline::is_visible()` for `O(1)` viewport culling and `TimelineCache` (`update`, `last`, `invalidate`, `reset`) for skipping redundant style rebuilds across 1,000+ scroll-driven subscribers.
 
 ### Changed
 - `virtual_list`: Optimized `VirtualMetrics::resize` from `O(n)` full Fenwick rebuild to `O(1)` amortized per appended item and `O(log n)` on shrink — streaming appends on 1M-row lists now take nanoseconds instead of milliseconds.
 - `gpui_ext` / `gpui_virtual` / `gpui_native`: Timer-backed `auto_hide_delay_ms` scheduling via `window.spawn` background timers — 0% CPU/GPU frames during the idle wait before fade-out.
+- `gpui_virtual`: Single-pass Fenwick lookup (`visible_range_with_origin_f64`), zero-allocation reusable row-offset buffer (`std::mem::take`), single-container rows, and batched `canvas` (`paint_quad`) rendering for `ScrollbarMarker`s underneath the thumb (0 Taffy nodes per marker).
+- `gpui_ext` / `gpui_native`: Consolidated render snapshots to reduce per-frame `RefCell` borrows, skipped hidden thumb construction when `opacity <= 0.001`, eliminated duplicate `Instant::now()` syscall in `gpui_native`, and precomputed `ScrollTimeline::normalized_offset` + fast-path culling in `ViewTimeline::entry_exit_opacity`.
+
+### Removed
+- `physics`: Removed `rubber_band()` overscroll resistance helper.
 
 ### Fixed
 - `state` / `gpui_virtual`: Prevented `StickToBottom` from yanking the viewport during active thumb drags (`!visibility.is_dragging()`), and shifted `drag_start_offset` on `prepend_items` while dragging so drags stay 1:1.

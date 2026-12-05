@@ -146,18 +146,28 @@ virtual_list("feed", &self.list, |ix, _, _| render_row(ix))
 Drive shrinking headers, reading progress bars, parallax, and entry/exit reveals directly from scroll position:
 
 ```rust
-use gpui_scroll::{Easing, ScrollRange, ViewRange};
+use gpui_scroll::{Easing, ScrollRange, TimelineCache, ViewRange};
 
 // ScrollTimeline (shrinking header over first 140px)
 let tl = self.list.timeline().with_reduced_motion(reduced);
 let header_h = tl.map(&ScrollRange::Pixels(0.0..140.0), 168.0..58.0, Easing::EaseOutCubic);
 let read_pct = tl.progress(&ScrollRange::Percent(0.0..1.0));
 
-// ViewTimeline (fade-in on Entry, resting 1.0 on Contain, fade-out on Exit)
+// ViewTimeline with O(1) viewport culling & dirty-check cache for 1,000+ subscribers
 let vtl = self.list.view_timeline(ix).with_reduced_motion(reduced);
-let opacity = vtl.entry_exit_opacity(Easing::EaseOutCubic);
+let opacity = if vtl.is_visible() {
+    vtl.entry_exit_opacity(Easing::EaseOutCubic)
+} else {
+    0.0
+};
+if let Some(next_opacity) = cache.update(opacity) {
+    // Only rebuild styles when progress actually changed (call `cache.invalidate()` on resize/reorder)
+    let _ = next_opacity;
+}
 let slide_x = vtl.map(ViewRange::Entry, 24.0..0.0, Easing::EaseOutCubic);
 ```
+
+You can also enable `prefers-reduced-motion` directly on `ScrollArea` / `VirtualList` (or their handles via `.with_reduced_motion(true)` / `.reduced_motion(true)`), which disables smooth scroll interpolation and automatically propagates resting values to `.timeline()` and `.view_timeline(ix)`.
 
 Run `cargo run --example scroll_driven --release` to see all patterns live.
 

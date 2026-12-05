@@ -11,7 +11,7 @@ Milestones are focused and incremental so every release is usable, well-tested, 
 Goal: Ship a rock-solid, zero-`unsafe`, headless-testable Rust core covering the hardest math and state problems behind smooth scrolling.
 
 - [x] `physics`: Frame-rate independent smooth scroll integrator (`ScrollPhysics`)
-- [x] `physics`: `WheelDelta::Lines` / `WheelDelta::Pixels` normalization and `rubber_band` overscroll math
+- [x] `physics`: `WheelDelta::Lines` / `WheelDelta::Pixels` normalization
 - [x] `scrollbar`: `ScrollbarGeometry` with `min_thumb_length` clamping and drag-to-offset conversion
 - [x] `scrollbar`: `ScrollbarVisibility` auto-hide opacity state machine (hover, drag, idle delay, fade-out)
 - [x] `virtual_list`: Fenwick-tree backed `VirtualMetrics` (`O(log n)` height updates, prefix sums, and binary lifting)

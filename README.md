@@ -27,7 +27,7 @@ GPUI renders at 120fps, but shipping a polished scroll experience in real deskto
 | Pain point in raw GPUI | How `gpui-scroll` solves it |
 | :--- | :--- |
 | `overflow_y_scroll()` has no visual scrollbar | Overlay scrollbar geometry with min-thumb clamping, drag-to-offset, and macOS/Windows-style auto-hide fade. |
-| High-res mouse wheels (e.g. MX Master) feel choppy or jumpy | Frame-rate independent smooth-scroll integrator with normalized `Lines` / `Pixels` deltas and rubber-band overscroll math. |
+| High-res mouse wheels (e.g. MX Master) feel choppy or jumpy | Frame-rate independent smooth-scroll integrator with normalized `Lines` / `Pixels` deltas and immediate direction reversal. |
 | Bottom-aligned lists (`ListAlignment::Bottom`) can lose or miscalculate the thumb | Clamped progress math (`0.0..=1.0`) + first-class `StickToBottom` tracker that pins on new content and unpins cleanly on upward scroll. |
 | Variable-height virtualized lists are slow or hard to index | Fenwick-tree backed `VirtualMetrics` with `O(log n)` height updates, offset queries, and visible-range binary lifting. |
 | Nested scroll containers fight over wheel events | Configurable `ScrollChaining` (`Always` / `Contain`) that returns exact unconsumed overflow deltas. |
@@ -167,11 +167,11 @@ cargo run --example scroll_driven --release
 
 ```text
 gpui-scroll
-├── physics       → WheelDelta, SmoothScrollConfig, ScrollPhysics, rubber_band()
+├── physics       → WheelDelta, SmoothScrollConfig, ScrollPhysics
 ├── scrollbar     → ScrollbarStyle, ScrollbarGeometry, ScrollbarVisibility
 ├── virtual_list  → VirtualMetrics (Fenwick tree: O(log n) update & binary lifting), ScrollAlign, ScrollSnap, StickyHeaderLayout
 ├── state         → ScrollState, StickToBottom, ScrollChaining, EdgeThresholdTracker, ScrollLatching
-├── timeline      → ScrollTimeline, ViewTimeline, ScrollRange, ViewRange, Easing, lerp()
+├── timeline      → ScrollTimeline, ViewTimeline, TimelineCache, ScrollRange, ViewRange, Easing, lerp()
 ├── gpui_ext      → ScrollArea, ScrollAreaHandle, ScrollAxis, ScrollbarTheme, ScrollbarLayout, TrackClickBehavior (behind `gpui` feature)
 ├── gpui_native   → ScrollableExt, IntoScrollHandle, ScrollbarWrapper for native ScrollHandle & UniformListScrollHandle (behind `gpui` feature)
 └── gpui_virtual  → VirtualList, VirtualListHandle, ScrollbarMarker (behind `gpui` feature)
@@ -192,7 +192,7 @@ See [ROADMAP.md](ROADMAP.md) for the full milestone plan from `v0.1` to `v1.0`. 
 # Run core unit & doc tests (fast, no GPUI compile needed)
 cargo test --no-default-features
 
-# Run Criterion benchmarks (10k–1M items, ~130 ns/frame)
+# Run Criterion benchmarks (10k–1M items, ~45 ns single-pass visible range)
 cargo bench --no-default-features --bench core_bench
 
 # Run Clippy with pedantic lints

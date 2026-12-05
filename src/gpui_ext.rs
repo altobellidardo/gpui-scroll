@@ -16,8 +16,93 @@ use gpui::{
 
 use crate::physics::{SmoothScrollConfig, WheelDelta};
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle};
-use crate::state::{ScrollChaining, ScrollLatching, ScrollState, StickToBottom};
+use crate::state::{
+    EdgeThresholdTracker, ScrollChaining, ScrollLatching, ScrollState, StickToBottom,
+};
 use crate::timeline::ScrollTimeline;
+
+/// Shared builder methods for scrollbar theming, layout, track click, Tailwind-style
+/// shortcuts, and custom thumb rendering across `ScrollArea`, `VirtualList`, and
+/// `ScrollbarWrapper`.
+macro_rules! impl_scrollbar_builders {
+    () => {
+        /// Sets the visual [`ScrollbarTheme`] for the scrollbar.
+        #[must_use]
+        pub const fn scrollbar_theme(mut self, theme: ScrollbarTheme) -> Self {
+            self.theme = theme;
+            self
+        }
+
+        /// Selects whether scrollbars float (`Overlay`) or reserve a gutter (`Reserved`).
+        #[must_use]
+        pub const fn scrollbar_layout(mut self, layout: ScrollbarLayout) -> Self {
+            self.layout = layout;
+            self
+        }
+
+        /// Controls track-click behavior (`Jump` to click or `Page` up/down).
+        #[must_use]
+        pub const fn track_click(mut self, behavior: TrackClickBehavior) -> Self {
+            self.track_click = behavior;
+            self
+        }
+
+        /// Tailwind-style shortcut: sets idle and hover scrollbar thickness in pixels.
+        #[must_use]
+        pub const fn scrollbar_w(mut self, idle: f32, hover: f32) -> Self {
+            self.theme.thickness = idle;
+            self.theme.hover_thickness = hover;
+            self
+        }
+
+        /// Tailwind-style shortcut: sets the scrollbar thumb color.
+        #[must_use]
+        pub const fn scrollbar_thumb(mut self, color: Hsla) -> Self {
+            self.theme.thumb_color = color;
+            self
+        }
+
+        /// Tailwind-style shortcut: sets the scrollbar track background color.
+        #[must_use]
+        pub const fn scrollbar_track(mut self, color: Hsla) -> Self {
+            self.theme.track_color = color;
+            self
+        }
+
+        /// Tailwind-style shortcut: sets the scrollbar thumb border radius in pixels.
+        #[must_use]
+        pub const fn scrollbar_rounded(mut self, radius: f32) -> Self {
+            self.theme.border_radius = radius;
+            self
+        }
+
+        /// Tailwind-style shortcut: enables or disables auto-hide when idle.
+        #[must_use]
+        pub const fn scrollbar_auto_hide(mut self, auto_hide: bool) -> Self {
+            self.theme.always_visible = !auto_hide;
+            self
+        }
+
+        /// Tailwind-style shortcut: sets the margin between the thumb and container edge.
+        #[must_use]
+        pub const fn scrollbar_margin(mut self, margin: f32) -> Self {
+            self.theme.margin_right = margin;
+            self
+        }
+
+        /// Sets a custom renderer for the scrollbar thumb (e.g. custom gradients, grips, or
+        /// design-system thumbs).
+        #[must_use]
+        pub fn render_thumb<E: IntoElement>(
+            mut self,
+            renderer: impl Fn(ThumbRenderState) -> E + 'static,
+        ) -> Self {
+            self.thumb_renderer = Some(Rc::new(move |state| renderer(state).into_any_element()));
+            self
+        }
+    };
+}
+pub(crate) use impl_scrollbar_builders;
 
 /// Visual state passed to a custom scrollbar thumb renderer (`.render_thumb(...)`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -557,6 +642,7 @@ struct ScrollAreaInner {
     gpui_handle: ScrollHandle,
     state: ScrollState,
     state_x: ScrollState,
+    edge_tracker: EdgeThresholdTracker,
     y_track: AxisTrackState,
     x_track: AxisTrackState,
     has_measured: bool,
@@ -602,6 +688,7 @@ impl ScrollAreaHandle {
                 gpui_handle: ScrollHandle::new(),
                 state,
                 state_x: ScrollState::new(),
+                edge_tracker: EdgeThresholdTracker::new(),
                 y_track: AxisTrackState::default(),
                 x_track: AxisTrackState::default(),
                 has_measured: false,
@@ -619,8 +706,8 @@ impl ScrollAreaHandle {
     #[must_use]
     pub fn with_physics(self, config: SmoothScrollConfig) -> Self {
         let mut inner = self.inner.borrow_mut();
-        inner.state = inner.state.clone().with_physics(config);
-        inner.state_x = inner.state_x.clone().with_physics(config);
+        inner.state.set_physics(config);
+        inner.state_x.set_physics(config);
         drop(inner);
         self
     }
@@ -629,8 +716,8 @@ impl ScrollAreaHandle {
     #[must_use]
     pub fn with_scrollbar_style(self, style: ScrollbarStyle) -> Self {
         let mut inner = self.inner.borrow_mut();
-        inner.state = inner.state.clone().with_scrollbar_style(style);
-        inner.state_x = inner.state_x.clone().with_scrollbar_style(style);
+        inner.state.set_scrollbar_style(style);
+        inner.state_x.set_scrollbar_style(style);
         drop(inner);
         self
     }
@@ -648,9 +735,16 @@ impl ScrollAreaHandle {
     /// Enables or disables `StickToBottom` behavior on this handle.
     #[must_use]
     pub fn with_stick_to_bottom(self, stick: StickToBottom) -> Self {
+        self.inner.borrow_mut().state.set_stick_to_bottom(stick);
+        self
+    }
+
+    /// Enables or disables `prefers-reduced-motion` mode on both axes.
+    #[must_use]
+    pub fn with_reduced_motion(self, reduced: bool) -> Self {
         let mut inner = self.inner.borrow_mut();
-        let current = inner.state.clone().with_stick_to_bottom(stick);
-        inner.state = current;
+        inner.state.set_reduced_motion(reduced);
+        inner.state_x.set_reduced_motion(reduced);
         drop(inner);
         self
     }
@@ -710,7 +804,8 @@ impl ScrollAreaHandle {
         (inner.state.offset() / max).clamp(0.0, 1.0)
     }
 
-    /// Creates a [`ScrollTimeline`] snapshot bound to this handle's current offset and `max_offset`.
+    /// Creates a [`ScrollTimeline`] snapshot bound to this handle's current offset and `max_offset`,
+    /// automatically inheriting this handle's `reduced_motion` setting.
     #[must_use]
     pub fn timeline(&self) -> ScrollTimeline {
         let inner = self.inner.borrow();
@@ -718,6 +813,7 @@ impl ScrollAreaHandle {
             inner.state.offset(),
             inner.state.scrollbar_geometry().max_offset,
         )
+        .with_reduced_motion(inner.state.reduced_motion())
     }
 
     /// Smoothly animates to `offset_y` pixels from the top.
@@ -897,19 +993,16 @@ impl ScrollAreaHandle {
             .map_or(1.0 / 120.0, |prev| (now - prev).as_secs_f32().max(0.0));
         let dt_secs = raw_dt_secs.min(0.05);
 
-        let (vis_active_y, vis_active_x) = if smooth {
+        let (vis_active_y, vis_active_x) = {
+            if !smooth {
+                inner.state.settle_scroll();
+                inner.state_x.settle_scroll();
+            }
             let _ = inner.state.tick_with_visibility_dt(dt_secs, raw_dt_secs);
             let _ = inner.state_x.tick_with_visibility_dt(dt_secs, raw_dt_secs);
             (
                 !always_visible && inner.state.scrollbar_opacity() > 0.0,
                 !always_visible && inner.state_x.scrollbar_opacity() > 0.0,
-            )
-        } else {
-            inner.state.settle_scroll();
-            inner.state_x.settle_scroll();
-            (
-                !always_visible && inner.state.tick_visibility(raw_dt_secs),
-                !always_visible && inner.state_x.tick_visibility(raw_dt_secs),
             )
         };
 
@@ -978,15 +1071,20 @@ impl ScrollAreaHandle {
 
         TickSnapshot {
             y: AxisSnapshot {
+                offset: inner.state.offset(),
                 geom: inner.state.scrollbar_geometry(),
+                style: inner.state.scrollbar_style(),
                 opacity: inner.state.scrollbar_opacity(),
                 track: inner.y_track,
             },
             x: AxisSnapshot {
+                offset: inner.state_x.offset(),
                 geom: inner.state_x.scrollbar_geometry(),
+                style: inner.state_x.scrollbar_style(),
                 opacity: inner.state_x.scrollbar_opacity(),
                 track: inner.x_track,
             },
+            gpui_handle: inner.gpui_handle.clone(),
             page_holding: inner.page_hold.active,
         }
     }
@@ -1047,17 +1145,22 @@ pub(crate) fn compute_track_click_target(
 
 #[derive(Clone, Copy)]
 struct AxisSnapshot {
+    offset: f32,
     geom: ScrollbarGeometry,
+    style: ScrollbarStyle,
     opacity: f32,
     track: AxisTrackState,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct TickSnapshot {
     y: AxisSnapshot,
     x: AxisSnapshot,
+    gpui_handle: ScrollHandle,
     page_holding: bool,
 }
+
+type AreaEdgeCallback = Box<dyn FnOnce(&mut Window, &mut App)>;
 
 /// Convenience constructor for [`ScrollArea`].
 #[must_use]
@@ -1073,6 +1176,7 @@ pub struct ScrollArea {
     handle: ScrollAreaHandle,
     axis: ScrollAxis,
     smooth: bool,
+    reduced_motion: Option<bool>,
     overlay_scrollbar: bool,
     layout: ScrollbarLayout,
     track_click: TrackClickBehavior,
@@ -1084,6 +1188,8 @@ pub struct ScrollArea {
     latching: Option<f64>,
     thumb_renderer: Option<ThumbRenderer>,
     focus_handle: Option<FocusHandle>,
+    on_reach_start: Option<(f32, AreaEdgeCallback)>,
+    on_reach_end: Option<(f32, AreaEdgeCallback)>,
     style: StyleRefinement,
     children: Vec<AnyElement>,
 }
@@ -1097,6 +1203,7 @@ impl ScrollArea {
             handle: handle.clone(),
             axis: ScrollAxis::Vertical,
             smooth: true,
+            reduced_motion: None,
             overlay_scrollbar: true,
             layout: ScrollbarLayout::Overlay,
             track_click: TrackClickBehavior::Jump,
@@ -1108,6 +1215,8 @@ impl ScrollArea {
             latching: None,
             thumb_renderer: None,
             focus_handle: None,
+            on_reach_start: None,
+            on_reach_end: None,
             style: StyleRefinement::default(),
             children: Vec::new(),
         }
@@ -1121,7 +1230,7 @@ impl ScrollArea {
     }
 
     /// Attaches a GPUI [`FocusHandle`] enabling keyboard scrolling
-    /// (`ArrowUp`/`Down`/`Left`/`Right`, `PageUp`/`PageDown`, `Home`/`End`, `Space`).
+    /// (`ArrowUp`/`Down`/`Left`/`Right`, `PageUp`/`PageDown`, `Home`/`End`, `Space`, `Shift+Space`).
     #[must_use]
     pub fn focus_handle(mut self, focus: FocusHandle) -> Self {
         self.focus_handle = Some(focus);
@@ -1132,6 +1241,37 @@ impl ScrollArea {
     #[must_use]
     pub const fn smooth(mut self, smooth: bool) -> Self {
         self.smooth = smooth;
+        self
+    }
+
+    /// Enables or disables `prefers-reduced-motion` mode (instant scroll jumps).
+    #[must_use]
+    pub const fn reduced_motion(mut self, reduced: bool) -> Self {
+        self.reduced_motion = Some(reduced);
+        self
+    }
+
+    /// Registers an infinite-scroll callback invoked on the next frame whenever the
+    /// user scrolls within `threshold_px` pixels of the top (`0.0`).
+    #[must_use]
+    pub fn on_reach_start(
+        mut self,
+        threshold_px: f32,
+        callback: impl FnOnce(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_reach_start = Some((threshold_px, Box::new(callback)));
+        self
+    }
+
+    /// Registers an infinite-scroll callback invoked on the next frame whenever the
+    /// user scrolls within `threshold_px` pixels of the bottom (`max_offset`).
+    #[must_use]
+    pub fn on_reach_end(
+        mut self,
+        threshold_px: f32,
+        callback: impl FnOnce(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_reach_end = Some((threshold_px, Box::new(callback)));
         self
     }
 
@@ -1163,69 +1303,7 @@ impl ScrollArea {
         self
     }
 
-    /// Sets the visual [`ScrollbarTheme`] for the overlay scrollbar.
-    #[must_use]
-    pub const fn scrollbar_theme(mut self, theme: ScrollbarTheme) -> Self {
-        self.theme = theme;
-        self
-    }
-
-    /// Selects whether scrollbars float (`Overlay`) or reserve a gutter (`Reserved`).
-    #[must_use]
-    pub const fn scrollbar_layout(mut self, layout: ScrollbarLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Controls track-click behavior (`Jump` to click or `Page` up/down).
-    #[must_use]
-    pub const fn track_click(mut self, behavior: TrackClickBehavior) -> Self {
-        self.track_click = behavior;
-        self
-    }
-
-    /// Tailwind-style shortcut: sets idle and hover scrollbar thickness in pixels.
-    #[must_use]
-    pub const fn scrollbar_w(mut self, idle: f32, hover: f32) -> Self {
-        self.theme.thickness = idle;
-        self.theme.hover_thickness = hover;
-        self
-    }
-
-    /// Tailwind-style shortcut: sets the scrollbar thumb color.
-    #[must_use]
-    pub const fn scrollbar_thumb(mut self, color: Hsla) -> Self {
-        self.theme.thumb_color = color;
-        self
-    }
-
-    /// Tailwind-style shortcut: sets the scrollbar track background color.
-    #[must_use]
-    pub const fn scrollbar_track(mut self, color: Hsla) -> Self {
-        self.theme.track_color = color;
-        self
-    }
-
-    /// Tailwind-style shortcut: sets the scrollbar thumb border radius in pixels.
-    #[must_use]
-    pub const fn scrollbar_rounded(mut self, radius: f32) -> Self {
-        self.theme.border_radius = radius;
-        self
-    }
-
-    /// Tailwind-style shortcut: enables or disables auto-hide when idle.
-    #[must_use]
-    pub const fn scrollbar_auto_hide(mut self, auto_hide: bool) -> Self {
-        self.theme.always_visible = !auto_hide;
-        self
-    }
-
-    /// Tailwind-style shortcut: sets the margin between the thumb and container edge.
-    #[must_use]
-    pub const fn scrollbar_margin(mut self, margin: f32) -> Self {
-        self.theme.margin_right = margin;
-        self
-    }
+    impl_scrollbar_builders!();
 
     /// Overrides the nested [`ScrollChaining`] mode for this container.
     #[must_use]
@@ -1257,17 +1335,6 @@ impl ScrollArea {
         self.latching = Some(timeout_ms);
         self
     }
-
-    /// Sets a custom renderer for the scrollbar thumb (e.g. custom gradients, grips, or
-    /// design-system thumbs).
-    #[must_use]
-    pub fn render_thumb<E: IntoElement>(
-        mut self,
-        renderer: impl Fn(ThumbRenderState) -> E + 'static,
-    ) -> Self {
-        self.thumb_renderer = Some(Rc::new(move |state| renderer(state).into_any_element()));
-        self
-    }
 }
 
 impl Styled for ScrollArea {
@@ -1285,35 +1352,66 @@ impl ParentElement for ScrollArea {
 impl RenderOnce for ScrollArea {
     #[allow(clippy::too_many_lines)]
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        if let Some(chaining) = self.chaining {
+        let effective_smooth = {
             let mut inner = self.handle.inner.borrow_mut();
-            inner.state.set_chaining(chaining);
-            inner.state_x.set_chaining(chaining);
+            if let Some(chaining) = self.chaining {
+                inner.state.set_chaining(chaining);
+                inner.state_x.set_chaining(chaining);
+            }
+            if let Some(reduced) = self.reduced_motion {
+                inner.state.set_reduced_motion(reduced);
+                inner.state_x.set_reduced_motion(reduced);
+            }
+            self.smooth && !inner.state.reduced_motion()
+        };
+        let axis = self.axis;
+        let snap = self.handle.sync_and_tick(
+            effective_smooth,
+            axis,
+            self.theme.always_visible,
+            window,
+            cx,
+        );
+        let gpui_handle = snap.gpui_handle;
+        let theme = self.theme;
+        let smooth = effective_smooth;
+
+        if (self.on_reach_start.is_some() || self.on_reach_end.is_some())
+            && axis.allows_y()
+            && snap.y.geom.is_scrollable()
+        {
+            let offset = snap.y.offset;
+            let dist_bottom = (snap.y.geom.max_offset - offset).max(0.0);
+            let mut inner = self.handle.inner.borrow_mut();
+            if let Some((threshold, cb)) = self.on_reach_start
+                && inner
+                    .edge_tracker
+                    .check_start(offset, snap.y.geom.max_offset, threshold)
+            {
+                window.on_next_frame(cb);
+            }
+            if let Some((threshold, cb)) = self.on_reach_end
+                && inner
+                    .edge_tracker
+                    .check_end(dist_bottom, snap.y.geom.max_offset, threshold)
+            {
+                window.on_next_frame(cb);
+            }
         }
 
-        let axis = self.axis;
-        let snap =
-            self.handle
-                .sync_and_tick(self.smooth, axis, self.theme.always_visible, window, cx);
-        let gpui_handle = self.handle.gpui_handle();
-        let theme = self.theme;
-        let smooth = self.smooth;
-
         let wheel_handle = self.handle.clone();
-        let key_handle = self.handle.clone();
-        let move_handle = self.handle.clone();
-        let up_handle = self.handle.clone();
 
         let mut outer = div();
         *outer.style() = self.style;
         let mut outer = outer.relative().overflow_hidden().min_h_0().min_w_0();
 
         if let Some(focus) = self.focus_handle {
+            let key_handle = self.handle.clone();
             let focus_for_key = focus.clone();
             outer = outer
                 .track_focus(&focus)
                 .on_key_down(move |event, window, cx| {
-                    if handle_area_key(&key_handle, axis, &focus_for_key, event, window) {
+                    if handle_area_key(&key_handle, axis, smooth, &focus_for_key, event, window) {
                         cx.stop_propagation();
                     }
                 });
@@ -1326,7 +1424,7 @@ impl RenderOnce for ScrollArea {
 
         // For Horizontal/Both axes, making `content_interceptor` a `flex_shrink_0()` flex child
         // inside a `flex_row` viewport lets wide children expand past 100% so GPUI computes a
-        // non-zero `max_offset().width`; `min_h_full()` keeps empty space catching wheel events.
+        // non-zero `max_offset().width`; `min_h_full()` keeps empty space filling the viewport.
         let content_interceptor = (if axis.allows_x() {
             div()
                 .flex()
@@ -1392,6 +1490,8 @@ impl RenderOnce for ScrollArea {
             });
         }
         if snap.y.track.dragging || snap.x.track.dragging || snap.page_holding {
+            let move_handle = self.handle.clone();
+            let up_handle = self.handle.clone();
             wrapper = wrapper.child(build_window_drag_capture(
                 move |event, window| handle_drag_move(&move_handle, event, window),
                 move |window| handle_drag_end(&up_handle, window),
@@ -1399,8 +1499,14 @@ impl RenderOnce for ScrollArea {
         }
 
         if self.scroll_shadows && axis.allows_y() && snap.y.geom.is_scrollable() {
-            wrapper =
-                attach_area_shadows(wrapper, &self.handle, self.shadow_height, self.shadow_color);
+            let dist_bottom = (snap.y.geom.max_offset - snap.y.offset).max(0.0);
+            wrapper = attach_vertical_shadows(
+                wrapper,
+                snap.y.offset,
+                dist_bottom,
+                self.shadow_height,
+                self.shadow_color,
+            );
         }
 
         if show_y {
@@ -1430,14 +1536,13 @@ impl RenderOnce for ScrollArea {
     }
 }
 
-fn attach_area_shadows(
-    mut wrapper: gpui::Div,
-    handle: &ScrollAreaHandle,
+pub(crate) fn attach_vertical_shadows<E: ParentElement>(
+    mut wrapper: E,
+    offset: f32,
+    dist_bottom: f32,
     shadow_height: f32,
     shadow_color: Hsla,
-) -> gpui::Div {
-    let offset = handle.offset();
-    let dist_bottom = handle.distance_from_bottom();
+) -> E {
     let h = shadow_height.max(1.0);
     if offset > 0.5 {
         let top_alpha = (offset / h).clamp(0.0, 1.0);
@@ -1499,7 +1604,8 @@ fn handle_area_wheel(
             if !smooth {
                 inner.state_x.settle_scroll();
             }
-            let moved_x = (inner.state_x.target() - prev_target_x).abs() > f32::EPSILON;
+            let moved_x = (inner.state_x.target() - prev_target_x).abs() > f32::EPSILON
+                || inner.state_x.is_scroll_animating();
             if moved_x || leftover_x.abs() < f32::EPSILON {
                 consumed = true;
             }
@@ -1514,7 +1620,8 @@ fn handle_area_wheel(
             if !smooth {
                 inner.state.settle_scroll();
             }
-            let moved_y = (inner.state.target() - prev_target_y).abs() > f32::EPSILON;
+            let moved_y = (inner.state.target() - prev_target_y).abs() > f32::EPSILON
+                || inner.state.is_scroll_animating();
             if moved_y || leftover_y.abs() < f32::EPSILON {
                 consumed = true;
             }
@@ -1536,6 +1643,7 @@ fn handle_area_wheel(
 fn handle_area_key(
     handle: &ScrollAreaHandle,
     axis: ScrollAxis,
+    smooth: bool,
     focus: &FocusHandle,
     event: &gpui::KeyDownEvent,
     window: &mut Window,
@@ -1551,33 +1659,61 @@ fn handle_area_key(
     let mut inner = handle.inner.borrow_mut();
     let was_animating = inner.state.is_scroll_animating() || inner.state_x.is_scroll_animating();
     let vh = f32::from(inner.gpui_handle.bounds().size.height).max(400.0);
+    let go_y = |state: &mut ScrollState, target: f32| {
+        if smooth {
+            state.scroll_to(target);
+        } else {
+            state.jump_to(target);
+        }
+    };
     match key {
         "up" if axis.allows_y() => {
             inner.state.on_wheel(WheelDelta::Lines(-1.0));
+            if !smooth {
+                inner.state.settle_scroll();
+            }
         }
         "down" if axis.allows_y() => {
             inner.state.on_wheel(WheelDelta::Lines(1.0));
+            if !smooth {
+                inner.state.settle_scroll();
+            }
         }
         "left" if axis.allows_x() => {
             inner.state_x.on_wheel(WheelDelta::Lines(-1.0));
+            if !smooth {
+                inner.state_x.settle_scroll();
+            }
         }
         "right" if axis.allows_x() => {
             inner.state_x.on_wheel(WheelDelta::Lines(1.0));
+            if !smooth {
+                inner.state_x.settle_scroll();
+            }
         }
         "pageup" if axis.allows_y() => {
             let target = inner.state.offset() - vh * 0.85;
-            inner.state.scroll_to(target);
+            go_y(&mut inner.state, target);
+        }
+        "space" if mods.shift && axis.allows_y() => {
+            let target = inner.state.offset() - vh * 0.85;
+            go_y(&mut inner.state, target);
         }
         "pagedown" | "space" if axis.allows_y() => {
             let target = inner.state.offset() + vh * 0.85;
-            inner.state.scroll_to(target);
+            go_y(&mut inner.state, target);
         }
-        "home" if axis.allows_y() => inner.state.scroll_to(0.0),
+        "home" if axis.allows_y() => go_y(&mut inner.state, 0.0),
         "end" if axis.allows_y() => {
             let max = inner.state.scrollbar_geometry().max_offset;
-            inner.state.scroll_to(max);
+            go_y(&mut inner.state, max);
         }
         _ => return false,
+    }
+    if !smooth {
+        let x = inner.state_x.offset();
+        let y = inner.state.offset();
+        inner.gpui_handle.set_offset(point(px(-x), px(-y)));
     }
     wake_frame_clock(&mut inner.last_tick, was_animating);
     window.refresh();
@@ -1722,10 +1858,9 @@ fn build_horizontal_track(
 
     let hover_handle = handle.clone();
     let down_handle = handle.clone();
-    let style_x = handle.inner.borrow().state_x.scrollbar_style();
-    let render_geom = geometry_with_corner_gap(snap.geom, handle.offset_x(), corner_gap, &style_x);
+    let render_geom = geometry_with_corner_gap(snap.geom, snap.offset, corner_gap, &snap.style);
 
-    div()
+    let mut track = div()
         .id(track_id)
         .absolute()
         .left_0()
@@ -1809,8 +1944,9 @@ fn build_horizontal_track(
                 });
             }
             window.refresh();
-        })
-        .child(render_thumb_element(
+        });
+    if effective_opacity > 0.001 {
+        track = track.child(render_thumb_element(
             ThumbRenderState {
                 is_vertical: false,
                 thumb_length: render_geom.thumb_length,
@@ -1824,7 +1960,9 @@ fn build_horizontal_track(
             render_geom.thumb_start,
             thumb_color,
             thumb_renderer,
-        ))
+        ));
+    }
+    track
 }
 
 pub(crate) fn build_edge_shadow(
@@ -1896,10 +2034,9 @@ fn build_scrollbar_track(
 
     let hover_handle = handle.clone();
     let down_handle = handle.clone();
-    let style_y = handle.inner.borrow().state.scrollbar_style();
-    let render_geom = geometry_with_corner_gap(snap.geom, handle.offset(), corner_gap, &style_y);
+    let render_geom = geometry_with_corner_gap(snap.geom, snap.offset, corner_gap, &snap.style);
 
-    div()
+    let mut track = div()
         .id(track_id)
         .absolute()
         .top_0()
@@ -1986,8 +2123,9 @@ fn build_scrollbar_track(
                 });
             }
             window.refresh();
-        })
-        .child(render_thumb_element(
+        });
+    if effective_opacity > 0.001 {
+        track = track.child(render_thumb_element(
             ThumbRenderState {
                 is_vertical: true,
                 thumb_length: render_geom.thumb_length,
@@ -2001,7 +2139,9 @@ fn build_scrollbar_track(
             render_geom.thumb_start,
             thumb_color,
             thumb_renderer,
-        ))
+        ));
+    }
+    track
 }
 
 fn step_area_page_hold(handle: &ScrollAreaHandle, generation: u64, window: &mut Window) -> bool {
@@ -2150,5 +2290,67 @@ mod tests {
             geom_mid,
             -1.0
         ));
+    }
+
+    #[test]
+    fn gpui_scroll_delta_adapters_invert_sign_and_map_shift_wheel() {
+        let dy = from_gpui_scroll_delta_y(gpui::ScrollDelta::Lines(point(0.0, -3.0)));
+        assert_eq!(dy, WheelDelta::Lines(3.0));
+
+        // Shift + vertical wheel maps to horizontal scroll
+        let dx_shift = from_gpui_scroll_delta_x(gpui::ScrollDelta::Lines(point(0.0, -2.0)), true);
+        assert_eq!(dx_shift, WheelDelta::Lines(2.0));
+
+        // Without Shift, vertical-only wheel produces 0 horizontal delta
+        let dx_plain = from_gpui_scroll_delta_x(gpui::ScrollDelta::Lines(point(0.0, -2.0)), false);
+        assert_eq!(dx_plain, WheelDelta::Lines(0.0));
+    }
+
+    #[test]
+    fn compute_track_click_jump_and_page_modes() {
+        let style = ScrollbarStyle::default();
+        let geom = ScrollbarGeometry::compute(0.0, 400.0, 2_000.0, &style);
+
+        // Page mode steps by 85% of viewport downward
+        let page_target =
+            compute_track_click_target(350.0, 0.0, 400.0, geom, TrackClickBehavior::Page);
+        assert!((page_target - 340.0).abs() < 1e-2);
+
+        // Jump mode jumps well past a single page toward the end
+        let jump_target =
+            compute_track_click_target(350.0, 0.0, 400.0, geom, TrackClickBehavior::Jump);
+        assert!(jump_target > 1_000.0 && jump_target <= geom.max_offset);
+    }
+
+    #[test]
+    fn step_hover_converges_smoothly_in_both_directions() {
+        let mut p = 0.0_f32;
+        assert!(step_hover(&mut p, true, 0.4));
+        assert!((p - 0.4).abs() < 1e-4);
+        assert!(step_hover(&mut p, true, 0.4));
+        assert!(step_hover(&mut p, true, 0.4));
+        assert!(!step_hover(&mut p, true, 0.4));
+        assert!((p - 1.0).abs() < 1e-4);
+
+        assert!(step_hover(&mut p, false, 0.6));
+        assert!((p - 0.4).abs() < 1e-4);
+        assert!(step_hover(&mut p, false, 0.6));
+        assert!(!step_hover(&mut p, false, 0.6));
+        assert!(p.abs() < 1e-4);
+    }
+
+    #[test]
+    fn handle_reduced_motion_propagates_to_timeline() {
+        let handle = ScrollAreaHandle::new().with_reduced_motion(true);
+        handle
+            .inner
+            .borrow_mut()
+            .state
+            .update_bounds(400.0, 2_000.0);
+        handle.inner.borrow_mut().state.jump_to(250.0);
+        let tl = handle.timeline();
+        // With reduced motion enabled, progress() returns 0.0 (resting state) even at non-zero offset.
+        let p = tl.progress(&crate::ScrollRange::Pixels(0.0..500.0));
+        assert!(p.abs() < 1e-5);
     }
 }

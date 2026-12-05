@@ -5,7 +5,7 @@ use std::hint::black_box;
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use gpui_scroll::{
     Easing, ScrollPhysics, ScrollRange, ScrollSnap, ScrollState, ScrollTimeline, ScrollbarGeometry,
-    ScrollbarStyle, SmoothScrollConfig, ViewTimeline, VirtualMetrics, WheelDelta,
+    ScrollbarStyle, SmoothScrollConfig, TimelineCache, ViewTimeline, VirtualMetrics, WheelDelta,
 };
 
 fn build_variable_metrics(n: usize) -> VirtualMetrics {
@@ -52,6 +52,21 @@ fn bench_virtual_metrics(c: &mut Criterion) {
                 ))
             });
         });
+
+        let mid_offset_f64 = metrics.total_height_f64() * 0.5;
+        group.bench_with_input(
+            BenchmarkId::new("visible_range_with_origin_f64", n),
+            &n,
+            |b, _| {
+                b.iter(|| {
+                    black_box(metrics.visible_range_with_origin_f64(
+                        black_box(mid_offset_f64),
+                        black_box(800.0),
+                        black_box(4),
+                    ))
+                });
+            },
+        );
 
         group.bench_with_input(BenchmarkId::new("snap_offset", n), &n, |b, _| {
             b.iter(|| {
@@ -185,6 +200,48 @@ fn bench_timeline(c: &mut Criterion) {
     group.bench_function("view_timeline_entry_exit_opacity", |b| {
         let vt = ViewTimeline::new(1000.0, 120.0, 560.0, 800.0);
         b.iter(|| black_box(vt.entry_exit_opacity(Easing::EaseInOutCubic)));
+    });
+
+    // Stress test: 1,000 subscribed elements in a 120 FPS frame (800px viewport).
+    let item_tops: Vec<f32> = (0..1_000).map(|i| i as f32 * 64.0).collect();
+    group.bench_function("view_timeline_1k_culled_and_cached", |b| {
+        let mut caches = vec![TimelineCache::default(); 1_000];
+        let mut scroll_y = 20_000.0_f32;
+        b.iter(|| {
+            scroll_y += 12.0;
+            if scroll_y > 50_000.0 {
+                scroll_y = 20_000.0;
+            }
+            let mut updated = 0usize;
+            for (&top, cache) in item_tops.iter().zip(caches.iter_mut()) {
+                let vt = ViewTimeline::new(top, 64.0, scroll_y, 800.0);
+                let opacity = if vt.is_visible() {
+                    vt.entry_exit_opacity(Easing::EaseOutCubic)
+                } else {
+                    0.0
+                };
+                if cache.update(opacity).is_some() {
+                    updated += 1;
+                }
+            }
+            black_box(updated)
+        });
+    });
+
+    let pct_range = ScrollRange::Percent(0.0..1.0);
+    group.bench_function("scroll_timeline_1k_percent_subscribers", |b| {
+        let tl = ScrollTimeline::new(12_345.0, 64_000.0);
+        b.iter(|| {
+            let mut acc = 0.0_f32;
+            for _ in 0..1_000 {
+                acc += tl.map(
+                    black_box(&pct_range),
+                    black_box(0.0..1.0),
+                    Easing::EaseOutCubic,
+                );
+            }
+            black_box(acc)
+        });
     });
 
     group.finish();

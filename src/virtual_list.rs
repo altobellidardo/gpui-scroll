@@ -105,6 +105,13 @@ impl VirtualMetrics {
         self.total_height as f32
     }
 
+    /// Returns the total content height across all items in `f64` precision (`O(1)`).
+    #[inline]
+    #[must_use]
+    pub const fn total_height_f64(&self) -> f64 {
+        self.total_height
+    }
+
     /// Returns the current height (measured or estimated) of `index`.
     #[inline]
     #[must_use]
@@ -221,6 +228,13 @@ impl VirtualMetrics {
     #[inline]
     #[must_use]
     pub fn index_at_offset(&self, scroll_offset: f32) -> usize {
+        self.index_at_offset_f64(f64::from(scroll_offset))
+    }
+
+    /// Finds the first item index whose bottom edge is strictly greater than `scroll_offset` (`f64`).
+    #[inline]
+    #[must_use]
+    pub fn index_at_offset_f64(&self, scroll_offset: f64) -> usize {
         self.index_at_offset_with_prefix(scroll_offset).0
     }
 
@@ -234,14 +248,44 @@ impl VirtualMetrics {
         viewport_height: f32,
         overscan: usize,
     ) -> Range<usize> {
+        self.visible_range_f64(f64::from(scroll_offset), viewport_height, overscan)
+    }
+
+    /// Computes the visible item range in `f64` precision (preserves exact row lookup past 16.7M px).
+    #[inline]
+    #[must_use]
+    pub fn visible_range_f64(
+        &self,
+        scroll_offset: f64,
+        viewport_height: f32,
+        overscan: usize,
+    ) -> Range<usize> {
+        self.visible_range_with_origin_f64(scroll_offset, viewport_height, overscan)
+            .0
+    }
+
+    /// Computes `(visible_range, top_index, visible_start_offset_f64)` in a single `O(log n)`
+    /// Fenwick traversal.
+    ///
+    /// Avoids redundant `index_at_offset_f64` and `item_offset_f64(visible.start)` lookups
+    /// on the 120 FPS render hot path by stepping backward across `overscan` contiguous items
+    /// in L1 cache.
+    #[inline]
+    #[must_use]
+    pub fn visible_range_with_origin_f64(
+        &self,
+        scroll_offset: f64,
+        viewport_height: f32,
+        overscan: usize,
+    ) -> (Range<usize>, usize, f64) {
         let n = self.heights.len();
         if n == 0 || !viewport_height.is_finite() || viewport_height <= 0.0 {
-            return 0..0;
+            return (0..0, 0, 0.0);
         }
 
-        let (first, mut acc) = self.index_at_offset_with_prefix(scroll_offset);
-        let end_offset = scroll_offset + viewport_height;
-        let end_target = f64::from(end_offset);
+        let (first, first_prefix) = self.index_at_offset_with_prefix(scroll_offset);
+        let mut acc = first_prefix;
+        let end_target = scroll_offset + f64::from(viewport_height);
 
         let last = if !end_target.is_finite() || end_target <= 0.0 {
             0
@@ -266,13 +310,17 @@ impl VirtualMetrics {
             } else if scan_end == n {
                 n - 1
             } else {
-                self.index_at_offset(end_offset)
+                self.index_at_offset_f64(end_target)
             }
         };
 
         let start = first.saturating_sub(overscan);
         let end = (last + 1 + overscan).min(n);
-        start..end
+        let mut start_y = first_prefix;
+        for &h in &self.heights[start..first] {
+            start_y -= f64::from(h);
+        }
+        (start..end, first, start_y.max(0.0))
     }
 
     /// Updates the measured height of `index` and returns the scroll offset delta
@@ -314,19 +362,32 @@ impl VirtualMetrics {
         viewport_height: f32,
         align: ScrollAlign,
     ) -> f32 {
+        self.offset_for_index_f64(index, f64::from(current_offset), viewport_height, align) as f32
+    }
+
+    /// Computes the target scroll offset in `f64` precision to bring `index` into view.
+    #[inline]
+    #[must_use]
+    pub fn offset_for_index_f64(
+        &self,
+        index: usize,
+        current_offset: f64,
+        viewport_height: f32,
+        align: ScrollAlign,
+    ) -> f64 {
         if self.heights.is_empty() || !viewport_height.is_finite() {
             return 0.0;
         }
-        let vh = viewport_height.max(0.0);
+        let vh = f64::from(viewport_height.max(0.0));
         let safe_current = if current_offset.is_finite() {
             current_offset.max(0.0)
         } else {
             0.0
         };
         let idx = index.min(self.heights.len() - 1);
-        let top = self.item_offset(idx);
-        let height = self.heights[idx];
-        let max_offset = (self.total_height() - vh).max(0.0);
+        let top = self.item_offset_f64(idx);
+        let height = f64::from(self.heights[idx]);
+        let max_offset = (self.total_height - vh).max(0.0);
 
         let raw = match align {
             ScrollAlign::Start => top,
@@ -361,7 +422,7 @@ impl VirtualMetrics {
             ScrollSnap::Center => scroll_offset + vh * 0.5,
             ScrollSnap::End => scroll_offset + vh,
         };
-        let (ix, top_a_f64) = self.index_at_offset_with_prefix(probe);
+        let (ix, top_a_f64) = self.index_at_offset_with_prefix(f64::from(probe));
         let max_offset = (self.total_height() - vh).max(0.0);
         let h_a = self.heights[ix];
         let top_a = top_a_f64 as f32;
@@ -410,15 +471,30 @@ impl VirtualMetrics {
         scroll_offset: f32,
         sticky_indices: &[usize],
     ) -> Option<StickyHeaderLayout> {
+        if self.heights.is_empty() || sticky_indices.is_empty() || !scroll_offset.is_finite() {
+            return None;
+        }
+        let scroll = scroll_offset.max(0.0);
+        let top_ix = self.index_at_offset(scroll);
+        self.active_sticky_header_at(f64::from(scroll), top_ix, sticky_indices)
+    }
+
+    /// Computes the active sticky section header using a precomputed `top_index`,
+    /// avoiding a redundant `O(log n)` Fenwick lookup when `top_index` is already known.
+    #[inline]
+    #[must_use]
+    pub fn active_sticky_header_at(
+        &self,
+        scroll_offset: f64,
+        top_index: usize,
+        sticky_indices: &[usize],
+    ) -> Option<StickyHeaderLayout> {
         let n = self.heights.len();
         if n == 0 || sticky_indices.is_empty() || !scroll_offset.is_finite() {
             return None;
         }
         let scroll = scroll_offset.max(0.0);
-
-        // Single O(log n) Fenwick lookup + O(log k) integer binary search over `sticky_indices`.
-        let top_ix = self.index_at_offset(scroll);
-        let pos = sticky_indices.partition_point(|&ix| ix < n && ix <= top_ix);
+        let pos = sticky_indices.partition_point(|&ix| ix < n && ix <= top_index);
         let active_pos = pos.checked_sub(1)?;
         let active_ix = sticky_indices[active_pos];
         let active_h = self.heights[active_ix];
@@ -427,7 +503,7 @@ impl VirtualMetrics {
         if let Some(&next_ix) = sticky_indices.get(pos)
             && next_ix < n
         {
-            let next_top_in_viewport = self.item_offset(next_ix) - scroll;
+            let next_top_in_viewport = (self.item_offset_f64(next_ix) - scroll) as f32;
             if next_top_in_viewport < active_h {
                 top_offset = (next_top_in_viewport - active_h).min(0.0);
             }
@@ -440,12 +516,12 @@ impl VirtualMetrics {
     }
 
     #[inline]
-    fn index_at_offset_with_prefix(&self, scroll_offset: f32) -> (usize, f64) {
+    fn index_at_offset_with_prefix(&self, scroll_offset: f64) -> (usize, f64) {
         let n = self.heights.len();
         if n == 0 || !scroll_offset.is_finite() || scroll_offset <= 0.0 {
             return (0, 0.0);
         }
-        let target = f64::from(scroll_offset);
+        let target = scroll_offset;
         if target >= self.total_height {
             let last = n - 1;
             return (last, self.total_height - f64::from(self.heights[last]));
@@ -726,5 +802,71 @@ mod tests {
             metrics.fenwick.capacity()
         );
         assert!((metrics.total_height() - 480.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn f64_virtual_queries_stay_exact_past_50m_px() {
+        // 1,200,000 rows * 50px = 60,000,000 px (> f32 exact integer limit 16.7M px)
+        let metrics = VirtualMetrics::new(1_200_000, 50.0);
+        assert!((metrics.total_height_f64() - 60_000_000.0).abs() < 1e-6);
+
+        let offset = 50_000_025.0_f64; // middle of row 1,000,000
+        assert_eq!(metrics.index_at_offset_f64(offset), 1_000_000);
+
+        let range = metrics.visible_range_f64(offset, 500.0, 2);
+        assert_eq!(range, 999_998..1_000_013);
+
+        let target = metrics.offset_for_index_f64(1_000_005, offset, 500.0, ScrollAlign::Start);
+        assert!((target - 50_000_250.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn visible_range_with_origin_f64_matches_separate_queries_on_edge_cases() {
+        // 1. Empty list
+        let empty = VirtualMetrics::new(0, 48.0);
+        let (r, top, start_y) = empty.visible_range_with_origin_f64(0.0, 600.0, 4);
+        assert_eq!(r, 0..0);
+        assert_eq!(top, 0);
+        assert!(start_y.abs() < 1e-9);
+
+        // 2. Single-item list
+        let single = VirtualMetrics::new(1, 80.0);
+        for &offset in &[0.0_f64, 40.0, 80.0] {
+            let (r, top, start_y) = single.visible_range_with_origin_f64(offset, 400.0, 4);
+            assert_eq!(r, single.visible_range_f64(offset, 400.0, 4));
+            assert_eq!(top, single.index_at_offset_f64(offset));
+            assert!((start_y - single.item_offset_f64(r.start)).abs() < 1e-6);
+        }
+
+        // 3. Heterogeneous variable heights (12px mixed with 300px) across start, mid, and max_offset
+        let mut varied = VirtualMetrics::new(120, 48.0);
+        for i in 0..120 {
+            let h = match i % 5 {
+                1 => 300.0,
+                2 => 18.5,
+                3 => 240.0,
+                _ => 12.0,
+            };
+            varied.set_measured_height(i, h);
+        }
+        let vh = 500.0_f32;
+        let max_offset = (varied.total_height_f64() - f64::from(vh)).max(0.0);
+        for &overscan in &[0usize, 1, 4, 12] {
+            for &offset in &[0.0, 12.0, max_offset * 0.5, max_offset, max_offset + 50.0] {
+                let (r, top, start_y) = varied.visible_range_with_origin_f64(offset, vh, overscan);
+                let expected_r = varied.visible_range_f64(offset, vh, overscan);
+                let expected_top = varied.index_at_offset_f64(offset);
+                let expected_start_y = varied.item_offset_f64(expected_r.start);
+                assert_eq!(
+                    r, expected_r,
+                    "range mismatch at offset={offset}, overscan={overscan}"
+                );
+                assert_eq!(top, expected_top, "top_index mismatch at offset={offset}");
+                assert!(
+                    (start_y - expected_start_y).abs() < 1e-6,
+                    "start_y mismatch at offset={offset}, overscan={overscan}: got {start_y}, expected {expected_start_y}"
+                );
+            }
+        }
     }
 }
