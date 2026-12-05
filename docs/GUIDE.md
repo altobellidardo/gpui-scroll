@@ -1,6 +1,6 @@
 # `gpui-scroll` Usage Guide
 
-Practical recipes for smooth scrolling, customizable overlay/reserved scrollbars, and 1M+ variable-height virtualization in GPUI (`v0.5.2`). Try the [interactive WASM demos](https://gpui-scroll.altobellidardo.workers.dev).
+Practical recipes for smooth scrolling, customizable overlay/reserved scrollbars, and 1M+ variable-height virtualization in GPUI (`v0.6.0`). Try the [interactive WASM demos](https://gpui-scroll.altobellidardo.workers.dev).
 
 ---
 
@@ -280,12 +280,12 @@ Direct shortcuts available on all three GPUI elements:
 
 ## 7. GPUI Forks Compatibility (`gpui-ce`, `gpui-wgpu`, Zed git)
 
-- **Official `gpui = "0.2.2"`**: Supported out of the box with default features (`gpui-scroll = "0.5"`).
+- **Official `gpui = "0.2.2"`**: Supported out of the box with default features (`gpui-scroll = "0.6"`).
 - **Community forks (`gpui-ce = "0.3"`, `bezel-gpui-wgpu`, or Zed `git` revisions)**:
   - **Headless engine (always 100% compatible with any fork):** Disable default features to use `ScrollPhysics`, `ScrollbarGeometry`, `VirtualMetrics`, `ScrollState`, `ScrollTimeline`, and `ViewTimeline` with zero GPUI version coupling:
     ```toml
     [dependencies]
-    gpui-scroll = { version = "0.5", default-features = false }
+    gpui-scroll = { version = "0.6", default-features = false }
     ```
   - **Drop-in `gpui 0.2`-compatible forks:** Override `gpui` in your workspace `Cargo.toml` via `[patch.crates-io]`.
 

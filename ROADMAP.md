@@ -32,7 +32,7 @@ Goal: Provide a drop-in GPUI container that replaces raw `overflow_y_scroll()` w
 - [x] Smooth hover-thickness interpolation (~100ms transition instead of snapping)
 - [x] Optional top/bottom scroll edge shadows (visual cue when more content exists)
 - [x] Ergonomic position helpers on `ScrollAreaHandle` (`is_at_top()`, `is_at_bottom()`, `distance_from_bottom()`, `progress()`)
-- [ ] Respect OS `prefers-reduced-motion` (instant scroll fallback when enabled)
+- [x] Respect `prefers-reduced-motion` (instant scroll fallback when enabled via `.reduced_motion(true)` / `.with_reduced_motion(true)`)
 - [x] Nested `ScrollArea` delta chaining (`ScrollChaining::Always` vs `ScrollChaining::Contain`)
 - [x] Visual GPUI example (`examples/scroll_area.rs`) showcasing smooth scroll, live theme switching, edge shadows, and nested containers
 
@@ -87,23 +87,24 @@ Goal: Harden edge cases, benchmark hot paths, and ensure smooth adoption across 
 
 ---
 
-## `v0.6` — Native Desktop Feel & Battery Polish
+## `v0.6` — Native Desktop Feel, Performance & Battery Polish *(Completed)*
 
-Goal: Close the remaining subtle desktop UX gaps (window-level drag capture, zero-CPU idle timers, custom thumb rendering, and wired scroll latching) before freezing the `1.0` API.
+Goal: Close the remaining subtle desktop UX gaps (window-level drag capture, zero-CPU idle timers, custom thumb rendering, and wired scroll latching) and optimize hot paths before freezing the `1.0` API.
 
 - [x] Window-level pointer capture while dragging a scrollbar thumb (drag stays smooth even if the cursor leaves a narrow sidebar)
 - [x] Timer-backed `auto_hide_delay_ms` scheduling (0% GPU/CPU frames during the 800ms idle wait before fade-out)
 - [x] Custom thumb renderer (`.render_thumb(...)`) for custom gradients, grips, or design-system thumbs
 - [x] Wire `ScrollLatching` into `ScrollArea` and `VirtualList` (`.latching(true)`) for Safari/macOS-style nested scroll ergonomics
-- [ ] Official `gpui 0.3` compatibility pass when released on crates.io
+- [x] Single-pass `f64` Fenwick queries (`visible_range_with_origin_f64`), batched `paint_quad` markers, `TimelineCache` + `ViewTimeline::is_visible()` culling, `direct_pixel_scroll`, `shrink_to_fit`, and `HiDPI` physical pixel snapping
 
 ---
 
-## `v1.0` — Stable Release
+## `v1.0` — Stable Release *(Next)*
 
-- [ ] API audit and semver stability commitment
+- [ ] API audit, `#[non_exhaustive]` / visibility review, and semver stability commitment
+- [ ] Official `gpui 0.3` compatibility pass when released on crates.io
 - [ ] Full cross-platform verification on Windows, macOS, and Linux (Wayland & X11)
-- [ ] Migration guide for any pre-`1.0` breaking changes
+- [ ] Migration guide for pre-`1.0` breaking changes (`v0.5` / `v0.6` → `v1.0`)
 
 ---
 

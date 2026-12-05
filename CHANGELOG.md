@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
 ### Added
 - `gpui_ext` / `gpui_virtual` / `gpui_native`: Window-level pointer capture while dragging a scrollbar thumb so drags stay smooth even when the cursor leaves narrow sidebars.
 - `gpui_ext` / `gpui_virtual` / `gpui_native`: Custom scrollbar thumb renderer (`.render_thumb(|state: ThumbRenderState| ...)`) for custom gradients, grips, or design-system thumbs.

@@ -18,7 +18,7 @@
 
 ---
 
-> **Status:** `v0.5.2` is live! Includes one-line **`ScrollableExt`** (`.with_scrollbar(&handle)` directly on native `gpui::ScrollHandle` and `UniformListScrollHandle`), **`ScrollbarLayout::Overlay | Reserved`**, **`TrackClickBehavior::Jump | Page`**, `f64` physics precision (>50M px), `prepend_items` with scroll anchoring, horizontal `ScrollAreaHandle` parity, **`VirtualList`** (100k–1M+ variable-height rows in ~130 ns/frame), and **`timeline`** (Scroll-Driven Animations). Try the [live WASM demos](https://gpui-scroll.altobellidardo.workers.dev) or see the [Roadmap](ROADMAP.md) for `v1.0`.
+> **Status:** `v0.6.0` is live! Includes window-level thumb drag capture, timer-backed zero-CPU auto-hide, custom `.render_thumb(...)`, wired `.latching(true)`, single-pass `f64` Fenwick virtualization (`44.8 ns` on 1M rows), batched `paint_quad` scrollbar markers, `TimelineCache` + `ViewTimeline::is_visible()` culling, `prefers-reduced-motion`, opt-in `direct_pixel_scroll`, and `HiDPI` physical pixel snapping. Try the [live WASM demos](https://gpui-scroll.altobellidardo.workers.dev) or see the [Roadmap](ROADMAP.md) for `v1.0`.
 
 ## Why `gpui-scroll`?
 
@@ -38,7 +38,7 @@ Add `gpui-scroll` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gpui-scroll = "0.5"
+gpui-scroll = "0.6"
 ```
 
 ### 0. One-Line Drop-In on Native `gpui::ScrollHandle` / `UniformListScrollHandle`
@@ -117,7 +117,7 @@ npx skills add altobellidardo/gpui-scroll
 
 ```toml
 [dependencies]
-gpui-scroll = { version = "0.5", default-features = false }
+gpui-scroll = { version = "0.6", default-features = false }
 ```
 
 ### Example: 50,000 Variable-Height Items with `StickToBottom`
@@ -183,8 +183,9 @@ See [ROADMAP.md](ROADMAP.md) for the full milestone plan from `v0.1` to `v1.0`. 
 
 - **`v0.1` – `v0.3`** — Core physics, overlay scrollbar math, Fenwick-tree `VirtualMetrics`, `ScrollArea`, and 100k+ variable-height `VirtualList`.
 - **`v0.4`** — Scroll-Driven Animations (`ScrollTimeline` + `ViewTimeline`), sticky headers, scroll snap, drag badges, 2D/`Shift+Wheel` scroll, and keyboard nav.
-- **`v0.5` (Current)** — One-line `ScrollableExt` for native `gpui::ScrollHandle` & `UniformListScrollHandle`, `Overlay` vs `Reserved` layout, 2D corner gap, `Page` track click, Tailwind shortcuts, and Criterion benchmarks/optimizations.
-- **`v1.0` (Next)** — API audit, cross-platform verification, and semver stability commitment.
+- **`v0.5`** — One-line `ScrollableExt` for native `gpui::ScrollHandle` & `UniformListScrollHandle`, `Overlay` vs `Reserved` layout, 2D corner gap, `Page` track click, Tailwind shortcuts, and Criterion benchmarks/optimizations.
+- **`v0.6` (Current)** — Window-level drag capture, zero-CPU idle timers, custom `.render_thumb(...)`, wired `.latching(true)`, single-pass `f64` Fenwick queries, batched `paint_quad` markers, `TimelineCache` culling, `prefers-reduced-motion`, `direct_pixel_scroll`, `shrink_to_fit`, and `HiDPI` snapping.
+- **`v1.0` (Next)** — API audit, cross-platform verification, migration guide, and semver stability commitment.
 
 ## Development
 

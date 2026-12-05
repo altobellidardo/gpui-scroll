@@ -4,7 +4,7 @@ description: "Trigger: gpui-scroll, ScrollArea, VirtualList, GPUI scrollbar, smo
 license: MIT OR Apache-2.0
 metadata:
   author: altobellidardo
-  version: "0.5.2"
+  version: "0.6.0"
 ---
 
 ## Activation Contract
@@ -36,7 +36,7 @@ Use when adding or fixing scrollable containers, overlay scrollbars, nested scro
 
 ## Execution Steps
 
-1. Add `gpui-scroll = "0.5"` to `Cargo.toml`.
+1. Add `gpui-scroll = "0.6"` to `Cargo.toml`.
 2. Choose the integration level:
    - **Drop-in on native GPUI:** keep your existing `ScrollHandle` / `UniformListScrollHandle` and chain `.with_scrollbar(id, &handle)` (or `.with_scrollbars(id, &handle, ScrollAxis::Both)`).
    - **Smooth physics container:** store `ScrollAreaHandle` on the view struct and render `scroll_area(id, &handle)`.
