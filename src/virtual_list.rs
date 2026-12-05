@@ -796,8 +796,8 @@ mod tests {
 
     #[test]
     fn large_shrink_releases_retained_heap_capacity() {
-        let mut metrics = VirtualMetrics::new(100_000, 48.0);
-        assert!(metrics.heights.capacity() >= 100_000);
+        let mut metrics = VirtualMetrics::new(10_000, 48.0);
+        assert!(metrics.heights.capacity() >= 10_000);
         metrics.resize(10);
         assert!(
             metrics.heights.capacity() < 1_024,
@@ -814,30 +814,30 @@ mod tests {
 
     #[test]
     fn shrink_to_fit_releases_excess_capacity() {
-        let mut metrics = VirtualMetrics::new(50_000, 48.0);
-        metrics.resize(20_000); // Below 4x auto-shrink threshold, still retains 50k capacity
-        assert!(metrics.heights.capacity() >= 50_000);
+        let mut metrics = VirtualMetrics::new(10_000, 48.0);
+        metrics.resize(4_000); // Below 4x auto-shrink threshold, still retains 10k capacity
+        assert!(metrics.heights.capacity() >= 10_000);
         metrics.shrink_to_fit();
-        assert!(metrics.heights.capacity() < 25_000);
-        assert!(metrics.fenwick.capacity() < 25_000);
-        assert_eq!(metrics.len(), 20_000);
-        assert!((metrics.total_height_f64() - 960_000.0).abs() < 1e-6);
+        assert!(metrics.heights.capacity() < 5_000);
+        assert!(metrics.fenwick.capacity() < 5_000);
+        assert_eq!(metrics.len(), 4_000);
+        assert!((metrics.total_height_f64() - 192_000.0).abs() < 1e-6);
     }
 
     #[test]
     fn f64_virtual_queries_stay_exact_past_50m_px() {
-        // 1,200,000 rows * 50px = 60,000,000 px (> f32 exact integer limit 16.7M px)
-        let metrics = VirtualMetrics::new(1_200_000, 50.0);
+        // 60,000 rows * 1,000px = 60,000,000 px (> f32 exact integer limit 16.7M px)
+        let metrics = VirtualMetrics::new(60_000, 1_000.0);
         assert!((metrics.total_height_f64() - 60_000_000.0).abs() < 1e-6);
 
-        let offset = 50_000_025.0_f64; // middle of row 1,000,000
-        assert_eq!(metrics.index_at_offset_f64(offset), 1_000_000);
+        let offset = 50_000_500.0_f64; // middle of row 50,000
+        assert_eq!(metrics.index_at_offset_f64(offset), 50_000);
 
-        let range = metrics.visible_range_f64(offset, 500.0, 2);
-        assert_eq!(range, 999_998..1_000_013);
+        let range = metrics.visible_range_f64(offset, 5_000.0, 2);
+        assert_eq!(range, 49_998..50_008);
 
-        let target = metrics.offset_for_index_f64(1_000_005, offset, 500.0, ScrollAlign::Start);
-        assert!((target - 50_000_250.0).abs() < 1e-6);
+        let target = metrics.offset_for_index_f64(50_005, offset, 5_000.0, ScrollAlign::Start);
+        assert!((target - 50_005_000.0).abs() < 1e-6);
     }
 
     #[test]

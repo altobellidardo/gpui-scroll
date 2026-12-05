@@ -42,19 +42,22 @@ Every task must update all affected surfaces before completion:
 - **Zero Layout Shift (`CLS = 0.000`):** Keep `font-size-adjust` rules in `site/src/styles/global.css`, fixed dimensions on dynamic labels/copy buttons, shared CSS grid slots for tabbed code panels, and `contain: layout style paint` on interactive WASM containers.
 - **Single Source of Truth:** Never duplicate guide recipes inside `site/src/pages/guide.astro`; it renders `docs/GUIDE.md` directly.
 
-## 4. Mandatory Pre-Commit Verification Gate
+## 4. Two-Tier Development & Pre-Commit Verification Gate
 
-Run all applicable checks (using subshells so `cwd` stays at the repo root) before every `git commit` or `git push`:
+Use the **fast loop** during iterative edits to avoid relinking GPUI, examples, or Criterion, and run the **full gate** before every `git commit` or `git push` (using subshells so `cwd` stays at the repo root):
 
 ```bash
-# Always when touching Cargo.toml, src/, benches/, or examples/
+# Tier 1 — Fast edit loop (< 2s, zero GPUI/Criterion link)
+cargo test --lib --no-default-features
+
+# Tier 2 — Full pre-commit gate (always when touching Cargo.toml, src/, benches/, or examples/)
 cargo fmt --all -- --check
 cargo clippy --all-targets --no-default-features -- -D warnings
-cargo test --no-default-features
-cargo test --doc --no-default-features
+cargo test --lib --tests --doc --no-default-features
 
 # When touching GPUI integration or examples/
-cargo check --all-targets
+cargo test --lib
+cargo check --examples --benches
 
 # When touching site/ or docs/GUIDE.md
 (cd site && bun run build)
