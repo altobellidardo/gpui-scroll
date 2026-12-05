@@ -11,6 +11,7 @@
 //! ```
 
 /// Visual and behavioral configuration for an overlay scrollbar.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollbarStyle {
     /// Cross-axis thickness of the thumb in pixels.
@@ -25,8 +26,10 @@ pub struct ScrollbarStyle {
     pub fade_duration_ms: f32,
 }
 
-impl Default for ScrollbarStyle {
-    fn default() -> Self {
+impl ScrollbarStyle {
+    /// Creates a `ScrollbarStyle` with the default values (usable in `const` and `static` contexts).
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             thickness: 6.0,
             min_thumb_length: 28.0,
@@ -34,6 +37,47 @@ impl Default for ScrollbarStyle {
             auto_hide_delay_ms: 800.0,
             fade_duration_ms: 200.0,
         }
+    }
+
+    /// Sets the cross-axis thickness of the thumb in pixels.
+    #[must_use]
+    pub const fn with_thickness(mut self, thickness: f32) -> Self {
+        self.thickness = thickness;
+        self
+    }
+
+    /// Sets the minimum main-axis length of the thumb in pixels.
+    #[must_use]
+    pub const fn with_min_thumb_length(mut self, min_thumb_length: f32) -> Self {
+        self.min_thumb_length = min_thumb_length;
+        self
+    }
+
+    /// Sets the padding at both ends of the scrollbar track in pixels.
+    #[must_use]
+    pub const fn with_track_padding(mut self, track_padding: f32) -> Self {
+        self.track_padding = track_padding;
+        self
+    }
+
+    /// Sets the delay in milliseconds before an idle scrollbar begins fading out.
+    #[must_use]
+    pub const fn with_auto_hide_delay_ms(mut self, delay_ms: f32) -> Self {
+        self.auto_hide_delay_ms = delay_ms;
+        self
+    }
+
+    /// Sets the duration in milliseconds of the fade-out transition.
+    #[must_use]
+    pub const fn with_fade_duration_ms(mut self, duration_ms: f32) -> Self {
+        self.fade_duration_ms = duration_ms;
+        self
+    }
+}
+
+impl Default for ScrollbarStyle {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

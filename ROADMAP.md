@@ -101,10 +101,10 @@ Goal: Close the remaining subtle desktop UX gaps (window-level drag capture, zer
 
 ## `v1.0` — Stable Release *(Next)*
 
-- [ ] API audit, `#[non_exhaustive]` / visibility review, and semver stability commitment
+- [x] API audit, `#[non_exhaustive]` / visibility review, and `const fn` builder completeness
 - [ ] Official `gpui 0.3` compatibility pass when released on crates.io
 - [ ] Full cross-platform verification on Windows, macOS, and Linux (Wayland & X11)
-- [ ] Migration guide for pre-`1.0` breaking changes (`v0.5` / `v0.6` → `v1.0`)
+- [x] Migration guide for pre-`1.0` breaking changes (`docs/MIGRATION.md`: `v0.5` / `v0.6` → `v1.0`)
 
 ---
 

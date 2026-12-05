@@ -25,8 +25,8 @@ Use when adding or fixing scrollable containers, overlay scrollbars, nested scro
 | Scenario | Component | Key Configuration |
 | :--- | :--- | :--- |
 | Existing GPUI `div().overflow_y_scroll()` or `uniform_list` | `ScrollableExt` (`.with_scrollbar(id, &handle)`) | Works directly on native `ScrollHandle` / `UniformListScrollHandle` with zero extra view state + `.scroll_shadows(true)` |
-| Forms, settings, articles (< ~200 children) | `scroll_area(id, &handle)` | `.flex_1().w_full().smooth(true).scroll_shadows(true).reduced_motion(...)` + 1D/2D `ScrollAxis` + `scroll_to_x` / `timeline_x` |
-| Feeds, logs, chats (200 – 1M+ variable-height rows) | `virtual_list(id, &handle, render_item)` | `.overscan(4).markers(...)` (batched `paint_quad` canvas) + `VirtualListHandle::new(count, est_h)` |
+| Forms, settings, articles (< ~200 children) | `scroll_area(id, &handle)` | `.flex_1().w_full().smooth(true).scroll_shadows(true).reduced_motion(...).direct_pixel_scroll(...)` + 1D/2D `ScrollAxis` + `scroll_to_x` / `timeline_x` |
+| Feeds, logs, chats (200 – 1M+ variable-height rows) | `virtual_list(id, &handle, render_item)` | `.overscan(4).markers(...)` (batched `paint_quad` canvas) + `VirtualListHandle::new(count, est_h)` + `.shrink_to_fit()` |
 | Chat / streaming logs pinned to bottom or loading older history | Either handle / `VirtualListHandle` | `.with_stick_to_bottom(StickToBottom::enabled(24.0))`; call `handle.prepend_items(n)` for upward infinite scroll with scroll anchoring |
 | Sticky section headers, snap points, drag badge, keyboard nav | `VirtualList` / `ScrollArea` | `.sticky_headers(vec![...])`, `.snap(ScrollSnap::Start\|Center\|End)`, `.drag_badge(\|ix\| ...)`, `.focus_handle(&focus)` |
 | Scrollable box inside another scrollable view | Inner container | `.chaining(ScrollChaining::Contain)` and optionally `.latching(true)` for Safari/macOS gesture latching |
@@ -55,6 +55,7 @@ Ensure:
 ## References
 
 - `docs/GUIDE.md` — full copy-pasteable recipes, native handle wrappers, theming, benchmarks, and troubleshooting.
+- `docs/MIGRATION.md` — `v0.5` / `v0.6` → `v1.0` migration guide (`#[non_exhaustive]` `const fn` builders and new opt-in APIs).
 - `examples/native_scrollbar.rs` — `.with_scrollbar(&scroll_handle)`, `uniform_list` (50k rows), 2D corner gap, `Overlay` vs `Reserved`, and `Jump` vs `Page`.
 - `examples/scroll_area.rs` — interactive `ScrollArea` + nested scroll + theme presets.
 - `examples/virtual_list.rs` — 100,000 variable-height items + scrollbar track markers + drag badge.

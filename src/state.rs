@@ -20,7 +20,7 @@ use crate::physics::{ScrollPhysics, SmoothScrollConfig, WheelDelta};
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle, ScrollbarVisibility};
 
 /// Controls how unconsumed wheel deltas propagate to parent scroll containers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ScrollChaining {
     /// Pass unconsumed overflow deltas to parent scroll containers.
     #[default]
@@ -217,7 +217,7 @@ impl EdgeThresholdTracker {
 
 /// High-level scroll container state combining physics, overlay scrollbar,
 /// nested scroll chaining, and optional `StickToBottom`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ScrollState {
     physics: ScrollPhysics,
     scrollbar_style: ScrollbarStyle,
@@ -596,10 +596,7 @@ mod tests {
 
     #[test]
     fn jump_to_ignores_wheel_multiplier_and_settle_preserves_visibility() {
-        let cfg = SmoothScrollConfig {
-            pixel_multiplier: 2.5,
-            ..SmoothScrollConfig::default()
-        };
+        let cfg = SmoothScrollConfig::new().with_pixel_multiplier(2.5);
         let mut state = ScrollState::new().with_physics(cfg);
         state.update_bounds(400.0, 2000.0);
 

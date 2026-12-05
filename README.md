@@ -185,7 +185,7 @@ See [ROADMAP.md](ROADMAP.md) for the full milestone plan from `v0.1` to `v1.0`. 
 - **`v0.4`** — Scroll-Driven Animations (`ScrollTimeline` + `ViewTimeline`), sticky headers, scroll snap, drag badges, 2D/`Shift+Wheel` scroll, and keyboard nav.
 - **`v0.5`** — One-line `ScrollableExt` for native `gpui::ScrollHandle` & `UniformListScrollHandle`, `Overlay` vs `Reserved` layout, 2D corner gap, `Page` track click, Tailwind shortcuts, and Criterion benchmarks/optimizations.
 - **`v0.6` (Current)** — Window-level drag capture, zero-CPU idle timers, custom `.render_thumb(...)`, wired `.latching(true)`, single-pass `f64` Fenwick queries, batched `paint_quad` markers, `TimelineCache` culling, `prefers-reduced-motion`, `direct_pixel_scroll`, `shrink_to_fit`, and `HiDPI` snapping.
-- **`v1.0` (Next)** — API audit, cross-platform verification, migration guide, and semver stability commitment.
+- **`v1.0` (Next)** — API audit, cross-platform verification, [Migration Guide](docs/MIGRATION.md), and semver stability commitment.
 
 ## Development
 

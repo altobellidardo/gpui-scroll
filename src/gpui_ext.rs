@@ -105,6 +105,7 @@ macro_rules! impl_scrollbar_builders {
 pub(crate) use impl_scrollbar_builders;
 
 /// Visual state passed to a custom scrollbar thumb renderer (`.render_thumb(...)`).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThumbRenderState {
     /// `true` for a vertical scrollbar thumb, `false` for horizontal.
@@ -404,7 +405,7 @@ pub(crate) fn render_thumb_element(
 }
 
 /// Scrollable axes supported by [`ScrollArea`] and [`crate::ScrollbarWrapper`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ScrollAxis {
     /// Vertical scrolling only (default).
     #[default]
@@ -426,7 +427,7 @@ impl ScrollAxis {
 }
 
 /// Controls how scrollbars are positioned relative to the scrollable content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ScrollbarLayout {
     /// Scrollbars float above the content with zero layout shift (default).
     #[default]
@@ -437,7 +438,7 @@ pub enum ScrollbarLayout {
 }
 
 /// Controls what happens when the user clicks on the empty scrollbar track outside the thumb.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum TrackClickBehavior {
     /// Jump directly so the thumb centers on the clicked position (default).
     #[default]
@@ -493,6 +494,7 @@ pub fn from_gpui_scroll_delta_x(delta: gpui::ScrollDelta, shift_held: bool) -> W
 /// Start from a built-in preset ([`ScrollbarTheme::macos`], [`ScrollbarTheme::windows`],
 /// [`ScrollbarTheme::minimal`], [`ScrollbarTheme::always_visible`]) and customize any
 /// property with builder methods.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollbarTheme {
     /// Base thumb fill color.
@@ -676,6 +678,13 @@ impl ScrollbarTheme {
         self
     }
 
+    /// Sets the interactive hit-target width of the scrollbar track in pixels.
+    #[must_use]
+    pub const fn track_hit_width(mut self, width: f32) -> Self {
+        self.track_hit_width = width;
+        self
+    }
+
     /// Sets the margin (in pixels) between the thumb and the container edge.
     #[must_use]
     pub const fn margin(mut self, margin: f32) -> Self {
@@ -808,6 +817,17 @@ impl ScrollAreaHandle {
         let mut inner = self.inner.borrow_mut();
         inner.state.set_reduced_motion(reduced);
         inner.state_x.set_reduced_motion(reduced);
+        drop(inner);
+        self
+    }
+
+    /// Enables or disables immediate `1:1` response for `WheelDelta::Pixels` trackpad gestures
+    /// on both axes while keeping smooth interpolation for discrete wheel lines and `scroll_to`.
+    #[must_use]
+    pub fn with_direct_pixel_scroll(self, direct: bool) -> Self {
+        let mut inner = self.inner.borrow_mut();
+        inner.state.set_direct_pixel_scroll(direct);
+        inner.state_x.set_direct_pixel_scroll(direct);
         drop(inner);
         self
     }
@@ -1240,6 +1260,7 @@ pub struct ScrollArea {
     axis: ScrollAxis,
     smooth: bool,
     reduced_motion: Option<bool>,
+    direct_pixel_scroll: Option<bool>,
     overlay_scrollbar: bool,
     layout: ScrollbarLayout,
     track_click: TrackClickBehavior,
@@ -1267,6 +1288,7 @@ impl ScrollArea {
             axis: ScrollAxis::Vertical,
             smooth: true,
             reduced_motion: None,
+            direct_pixel_scroll: None,
             overlay_scrollbar: true,
             layout: ScrollbarLayout::Overlay,
             track_click: TrackClickBehavior::Jump,
@@ -1311,6 +1333,14 @@ impl ScrollArea {
     #[must_use]
     pub const fn reduced_motion(mut self, reduced: bool) -> Self {
         self.reduced_motion = Some(reduced);
+        self
+    }
+
+    /// Enables or disables immediate `1:1` response for `WheelDelta::Pixels` trackpad gestures
+    /// while keeping smooth interpolation for discrete wheel lines and programmatic `scroll_to`.
+    #[must_use]
+    pub const fn direct_pixel_scroll(mut self, direct: bool) -> Self {
+        self.direct_pixel_scroll = Some(direct);
         self
     }
 
@@ -1424,6 +1454,10 @@ impl RenderOnce for ScrollArea {
             if let Some(reduced) = self.reduced_motion {
                 inner.state.set_reduced_motion(reduced);
                 inner.state_x.set_reduced_motion(reduced);
+            }
+            if let Some(direct) = self.direct_pixel_scroll {
+                inner.state.set_direct_pixel_scroll(direct);
+                inner.state_x.set_direct_pixel_scroll(direct);
             }
             self.smooth && !inner.state.reduced_motion()
         };

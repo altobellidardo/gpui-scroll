@@ -20,7 +20,8 @@
 use std::ops::Range;
 
 /// Standard easing curves for scroll-driven timelines.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Easing {
     /// Linear `1:1` mapping (default for scroll-linked timelines).
     #[default]
@@ -91,6 +92,7 @@ pub fn lerp(from: f32, to: f32, t: f32) -> f32 {
 }
 
 /// Range over a [`ScrollTimeline`] in either pixels or normalized percentage (`0.0..=1.0`).
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub enum ScrollRange {
     /// Absolute pixel distance along the scroll axis (e.g. `0.0..150.0` for a shrinking header).
@@ -186,7 +188,7 @@ impl ScrollTimeline {
 }
 
 /// Visibility phase of an element crossing the scrollport (`view()` ranges in CSS).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ViewRange {
     /// `0.0` when the item's leading edge enters the viewport bottom; `1.0` when fully entered.
     Entry,

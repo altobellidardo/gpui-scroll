@@ -1,6 +1,6 @@
 # `gpui-scroll` Usage Guide
 
-Practical recipes for smooth scrolling, customizable overlay/reserved scrollbars, and 1M+ variable-height virtualization in GPUI (`v0.6.0`). Try the [interactive WASM demos](https://gpui-scroll.altobellidardo.workers.dev).
+Practical recipes for smooth scrolling, customizable overlay/reserved scrollbars, and 1M+ variable-height virtualization in GPUI (`v0.6.0`). Try the [interactive WASM demos](https://gpui-scroll.altobellidardo.workers.dev) or see the [v1.0 Migration Guide](MIGRATION.md) for upgrading from `v0.5`/`v0.6`.
 
 ---
 

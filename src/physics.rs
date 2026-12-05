@@ -22,6 +22,7 @@ pub enum WheelDelta {
 }
 
 /// Configuration for [`ScrollPhysics`].
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SmoothScrollConfig {
     /// Pixel height of a single discrete scroll line.
@@ -36,8 +37,10 @@ pub struct SmoothScrollConfig {
     pub pixel_multiplier: f32,
 }
 
-impl Default for SmoothScrollConfig {
-    fn default() -> Self {
+impl SmoothScrollConfig {
+    /// Creates a `SmoothScrollConfig` with the default values (usable in `const` and `static` contexts).
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             line_height: 48.0,
             smoothing_half_life_secs: 0.065,
@@ -45,6 +48,47 @@ impl Default for SmoothScrollConfig {
             stop_epsilon: 0.2,
             pixel_multiplier: 1.0,
         }
+    }
+
+    /// Sets the pixel height of a single discrete scroll line.
+    #[must_use]
+    pub const fn with_line_height(mut self, line_height: f32) -> Self {
+        self.line_height = line_height;
+        self
+    }
+
+    /// Sets the exponential smoothing half-life in seconds for wheel gestures.
+    #[must_use]
+    pub const fn with_smoothing_half_life_secs(mut self, secs: f32) -> Self {
+        self.smoothing_half_life_secs = secs;
+        self
+    }
+
+    /// Sets the duration in seconds for programmatic `scroll_to` animations.
+    #[must_use]
+    pub const fn with_programmatic_duration_secs(mut self, secs: f32) -> Self {
+        self.programmatic_duration_secs = secs;
+        self
+    }
+
+    /// Sets the minimum remaining distance (in pixels) before snapping to target and stopping.
+    #[must_use]
+    pub const fn with_stop_epsilon(mut self, epsilon: f32) -> Self {
+        self.stop_epsilon = epsilon;
+        self
+    }
+
+    /// Sets the multiplier applied to high-resolution pixel wheel events.
+    #[must_use]
+    pub const fn with_pixel_multiplier(mut self, multiplier: f32) -> Self {
+        self.pixel_multiplier = multiplier;
+        self
+    }
+}
+
+impl Default for SmoothScrollConfig {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -68,6 +112,12 @@ pub struct ScrollPhysics {
     direct_pixel_scroll: bool,
     tween: Option<ProgrammaticTween>,
     config: SmoothScrollConfig,
+}
+
+impl Default for ScrollPhysics {
+    fn default() -> Self {
+        Self::new(SmoothScrollConfig::new())
+    }
 }
 
 impl ScrollPhysics {
@@ -517,12 +567,12 @@ mod tests {
 
     #[test]
     fn non_finite_config_values_do_not_poison_or_loop() {
-        let mut p = ScrollPhysics::new(SmoothScrollConfig {
-            smoothing_half_life_secs: f32::NAN,
-            programmatic_duration_secs: f32::NAN,
-            stop_epsilon: f32::NAN,
-            ..SmoothScrollConfig::default()
-        });
+        let mut p = ScrollPhysics::new(
+            SmoothScrollConfig::new()
+                .with_smoothing_half_life_secs(f32::NAN)
+                .with_programmatic_duration_secs(f32::NAN)
+                .with_stop_epsilon(f32::NAN),
+        );
         p.set_max_offset(1_000.0);
         p.scroll_to(400.0);
         assert!(!p.step(1.0 / 120.0));

@@ -18,22 +18,31 @@ env:
 
 jobs:
   check-core:
-    name: Core (no-default-features)
+    name: Core (no-default-features + WASM + docs)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Clippy
-        run: cargo clippy --all-targets --no-default-features -- -D warnings
+      - name: Clippy (pedantic + perf, no-default-features)
+        run: cargo clippy --all-targets --no-default-features -- -W clippy::perf -D warnings
       - name: Unit tests
         run: cargo test --no-default-features
       - name: Doc tests
         run: cargo test --doc --no-default-features
+      - name: Rustdoc (docs.rs configuration)
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --no-deps --no-default-features
+      - name: Check WASM demo wrapper
+        run: cargo check --manifest-path site/wasm/Cargo.toml --target wasm32-unknown-unknown
 
   check-gpui:
     name: GPUI Integration (${{ matrix.os }})
@@ -44,7 +53,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
@@ -61,5 +74,7 @@ jobs:
             sed -i 's/::libc::ENOATTR/::libc::ENODATA/g' /tmp/xattr-patched/src/sys/mod.rs
             printf '\n[patch.crates-io]\nxattr = { path = "/tmp/xattr-patched" }\n' >> Cargo.toml
           fi
-      - name: Cargo check (default features)
+      - name: Clippy (all targets + default features)
+        run: cargo clippy --all-targets -- -W clippy::perf -D warnings
+      - name: Cargo check (all targets + default features)
         run: cargo check --all-targets

@@ -17,7 +17,7 @@
 use std::ops::Range;
 
 /// Alignment strategy when programmatically scrolling to an item index.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ScrollAlign {
     /// Align the item's top edge with the top of the viewport.
     #[default]
@@ -31,7 +31,7 @@ pub enum ScrollAlign {
 }
 
 /// CSS-like scroll snap alignment for virtualized lists and carousels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ScrollSnap {
     /// Snap the nearest item's top edge to the viewport start.
     Start,
@@ -55,7 +55,7 @@ pub struct StickyHeaderLayout {
 ///
 /// Supports `O(log n)` height updates, `O(log n)` offset queries, and `O(log n)`
 /// scroll-offset-to-index lookups — even for hundreds of thousands of variable-height items.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VirtualMetrics {
     heights: Vec<f32>,
     fenwick: Vec<f64>,

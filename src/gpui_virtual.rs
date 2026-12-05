@@ -161,6 +161,17 @@ impl VirtualListHandle {
         self
     }
 
+    /// Enables or disables immediate `1:1` response for `WheelDelta::Pixels` trackpad gestures
+    /// while keeping smooth interpolation for discrete wheel lines and programmatic `scroll_to`.
+    #[must_use]
+    pub fn with_direct_pixel_scroll(self, direct: bool) -> Self {
+        self.inner
+            .borrow_mut()
+            .state
+            .set_direct_pixel_scroll(direct);
+        self
+    }
+
     /// Returns the total number of items tracked.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -536,6 +547,7 @@ pub struct VirtualList {
     overscan: usize,
     smooth: bool,
     reduced_motion: Option<bool>,
+    direct_pixel_scroll: Option<bool>,
     overlay_scrollbar: bool,
     layout: ScrollbarLayout,
     track_click: TrackClickBehavior,
@@ -573,6 +585,7 @@ impl VirtualList {
             overscan: 4,
             smooth: true,
             reduced_motion: None,
+            direct_pixel_scroll: None,
             overlay_scrollbar: true,
             layout: ScrollbarLayout::Overlay,
             track_click: TrackClickBehavior::Jump,
@@ -612,6 +625,14 @@ impl VirtualList {
     #[must_use]
     pub const fn reduced_motion(mut self, reduced: bool) -> Self {
         self.reduced_motion = Some(reduced);
+        self
+    }
+
+    /// Enables or disables immediate `1:1` response for `WheelDelta::Pixels` trackpad gestures
+    /// while keeping smooth interpolation for discrete wheel lines and programmatic `scroll_to`.
+    #[must_use]
+    pub const fn direct_pixel_scroll(mut self, direct: bool) -> Self {
+        self.direct_pixel_scroll = Some(direct);
         self
     }
 
@@ -762,6 +783,9 @@ impl RenderOnce for VirtualList {
             }
             if let Some(reduced) = self.reduced_motion {
                 inner.state.set_reduced_motion(reduced);
+            }
+            if let Some(direct) = self.direct_pixel_scroll {
+                inner.state.set_direct_pixel_scroll(direct);
             }
         }
 
