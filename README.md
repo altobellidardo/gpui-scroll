@@ -18,7 +18,7 @@
 
 ---
 
-> **Status:** `v0.6.0` is live! Includes window-level thumb drag capture, timer-backed zero-CPU auto-hide, custom `.render_thumb(...)`, wired `.latching(true)`, single-pass `f64` Fenwick virtualization (`44.8 ns` on 1M rows), batched `paint_quad` scrollbar markers, `TimelineCache` + `ViewTimeline::is_visible()` culling, `prefers-reduced-motion`, opt-in `direct_pixel_scroll`, and `HiDPI` physical pixel snapping. Try the [live WASM demos](https://gpui-scroll.altobellidardo.workers.dev) or see the [Roadmap](ROADMAP.md) for `v1.0`.
+> **Status:** `v1.0.0` is live! SemVer-stable release with `#[non_exhaustive]` `const fn` builders, window-level thumb drag capture, timer-backed zero-CPU auto-hide, custom `.render_thumb(...)`, wired `.latching(true)`, single-pass `f64` Fenwick virtualization (`44.8 ns` on 1M rows), batched `paint_quad` scrollbar markers, `TimelineCache` + `ViewTimeline::is_visible()` culling, `prefers-reduced-motion`, opt-in `direct_pixel_scroll`, and `HiDPI` physical pixel snapping. Try the [live WASM demos](https://gpui-scroll.altobellidardo.workers.dev) or see the [v1.0 Migration Guide](docs/MIGRATION.md).
 
 ## Why `gpui-scroll`?
 
@@ -38,7 +38,7 @@ Add `gpui-scroll` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gpui-scroll = "0.6"
+gpui-scroll = "1.0"
 ```
 
 ### 0. One-Line Drop-In on Native `gpui::ScrollHandle` / `UniformListScrollHandle`
@@ -117,7 +117,7 @@ npx skills add altobellidardo/gpui-scroll
 
 ```toml
 [dependencies]
-gpui-scroll = { version = "0.6", default-features = false }
+gpui-scroll = { version = "1.0", default-features = false }
 ```
 
 ### Example: 50,000 Variable-Height Items with `StickToBottom`
@@ -184,8 +184,8 @@ See [ROADMAP.md](ROADMAP.md) for the full milestone plan from `v0.1` to `v1.0`. 
 - **`v0.1` – `v0.3`** — Core physics, overlay scrollbar math, Fenwick-tree `VirtualMetrics`, `ScrollArea`, and 100k+ variable-height `VirtualList`.
 - **`v0.4`** — Scroll-Driven Animations (`ScrollTimeline` + `ViewTimeline`), sticky headers, scroll snap, drag badges, 2D/`Shift+Wheel` scroll, and keyboard nav.
 - **`v0.5`** — One-line `ScrollableExt` for native `gpui::ScrollHandle` & `UniformListScrollHandle`, `Overlay` vs `Reserved` layout, 2D corner gap, `Page` track click, Tailwind shortcuts, and Criterion benchmarks/optimizations.
-- **`v0.6` (Current)** — Window-level drag capture, zero-CPU idle timers, custom `.render_thumb(...)`, wired `.latching(true)`, single-pass `f64` Fenwick queries, batched `paint_quad` markers, `TimelineCache` culling, `prefers-reduced-motion`, `direct_pixel_scroll`, `shrink_to_fit`, and `HiDPI` snapping.
-- **`v1.0` (Next)** — API audit, cross-platform verification, [Migration Guide](docs/MIGRATION.md), and semver stability commitment.
+- **`v0.6`** — Window-level drag capture, zero-CPU idle timers, custom `.render_thumb(...)`, wired `.latching(true)`, single-pass `f64` Fenwick queries, batched `paint_quad` markers, `TimelineCache` culling, `prefers-reduced-motion`, `direct_pixel_scroll`, `shrink_to_fit`, and `HiDPI` snapping.
+- **`v1.0` (Current)** — SemVer-stable public API (`#[non_exhaustive]` + `const fn` builders), multi-OS CI (Linux, macOS, Windows + WASM), modularized GPUI layer, and [Migration Guide](docs/MIGRATION.md).
 
 ## Development
 

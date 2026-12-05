@@ -7,13 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-05
+
 ### Added
 - `physics` / `scrollbar` / `gpui_ext`: Added `const fn` constructors and complete field builders (`SmoothScrollConfig::new` + `with_*`, `ScrollbarStyle::new` + `with_*`, `ScrollbarTheme::track_hit_width`) for `const`/`static` configuration without struct literals.
 - `gpui_ext` / `gpui_virtual`: Exposed `.with_direct_pixel_scroll(bool)` on `ScrollAreaHandle` / `VirtualListHandle` and `.direct_pixel_scroll(bool)` on `ScrollArea` / `VirtualList`.
 - Standard traits: Derived `Hash` on `ScrollAxis`, `ScrollbarLayout`, `TrackClickBehavior`, `ScrollChaining`, `Easing`, `ViewRange`, `ScrollAlign`, and `ScrollSnap`; derived `Default` on `ScrollPhysics`; derived `PartialEq` on `ScrollState` and `VirtualMetrics`.
+- Docs: Added [docs/MIGRATION.md](docs/MIGRATION.md) covering `v0.5` / `v0.6` → `v1.0` upgrades and multi-OS CI coverage (Linux, macOS, Windows + WASM).
 
 ### Changed
-- **Breaking (pre-`1.0` SemVer hardening):** Marked `SmoothScrollConfig`, `ScrollbarStyle`, `ScrollbarTheme`, `ThumbRenderState`, `Easing`, and `ScrollRange` with `#[non_exhaustive]` so `1.x` releases can add options and variants without breaking downstream callers. Use `::new()` / `Default::default()` + builder methods instead of direct struct literals, and include a wildcard `_ =>` arm when matching on `Easing` or `ScrollRange`.
+- **Breaking (SemVer `1.0` hardening):** Marked `SmoothScrollConfig`, `ScrollbarStyle`, `ScrollbarTheme`, `ThumbRenderState`, `Easing`, and `ScrollRange` with `#[non_exhaustive]` so `1.x` releases can add options and variants without breaking downstream callers. Use `::new()` / `Default::default()` + builder methods instead of direct struct literals, and include a wildcard `_ =>` arm when matching on `Easing` or `ScrollRange`.
+- Internal architecture: Modularized `gpui_ext` into focused private submodules (`mod.rs`, `theme.rs`, `shared.rs`, `tracks.rs`), unified vertical/horizontal scrollbar track builders via `TrackRenderConfig`, centralized shared animation/interaction constants, and hardened `[lints.clippy]` (`perf`, `needless_pass_by_ref_mut`, `useless_let_if_seq`).
 
 ## [0.6.0] - 2026-12-05
 
