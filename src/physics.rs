@@ -151,6 +151,15 @@ impl ScrollPhysics {
         self.target = self.target.clamp(0.0, self.max_offset);
         if let Some(tween) = &mut self.tween {
             tween.start = tween.start.clamp(0.0, self.max_offset);
+            let eps = if self.config.stop_epsilon.is_finite() {
+                f64::from(self.config.stop_epsilon.max(0.0))
+            } else {
+                0.2
+            };
+            if (self.target - self.current).abs() <= eps {
+                self.current = self.target;
+                self.tween = None;
+            }
         }
     }
 
@@ -498,5 +507,117 @@ mod tests {
         p.apply_wheel(WheelDelta::Pixels(50.0));
         assert!(!p.step(1.0 / 120.0));
         assert!(p.current().is_finite());
+    }
+
+    #[test]
+    fn shrinking_max_offset_mid_tween_clears_redundant_tween() {
+        let mut p = ScrollPhysics::new(SmoothScrollConfig::default());
+        p.set_max_offset_f64(2_000.0);
+        p.jump_to_f64(1_000.0);
+        p.scroll_to_f64(1_800.0);
+        assert!(p.is_animating());
+
+        // Shrink content so both `current` and `target` clamp to 500.0:
+        // tween must clear immediately so no zombie animation frames spin.
+        p.set_max_offset_f64(500.0);
+        assert!(!p.is_animating());
+        assert!((p.current_f64() - 500.0).abs() < 1e-6);
+        assert!((p.target_f64() - 500.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn physics_invariants_hold_under_random_resizes_and_non_finite_inputs() {
+        let mut p = ScrollPhysics::new(SmoothScrollConfig::default());
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next_u64 = || {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            seed
+        };
+
+        for step_ix in 0..1_500 {
+            let r = next_u64();
+            match r % 9 {
+                0 => {
+                    let max = match (r >> 8) % 5 {
+                        0 => 0.0, // content <= viewport
+                        1 => f64::NAN,
+                        2 => f64::INFINITY,
+                        3 => -500.0,
+                        _ => ((r >> 16) % 20_000) as f64,
+                    };
+                    p.set_max_offset_f64(max);
+                }
+                1 | 2 => {
+                    let delta = if (r >> 8) % 10 == 0 {
+                        f32::NAN
+                    } else if (r >> 8) % 10 == 1 {
+                        f32::NEG_INFINITY
+                    } else {
+                        (((r >> 16) % 600) as f32) - 300.0
+                    };
+                    let _ = p.apply_wheel(WheelDelta::Pixels(delta));
+                }
+                3 => {
+                    let target = if (r >> 8) % 8 == 0 {
+                        f64::INFINITY
+                    } else {
+                        ((r >> 16) % 25_000) as f64 - 500.0
+                    };
+                    p.scroll_to_f64(target);
+                }
+                4 => {
+                    let pos = if (r >> 8) % 8 == 0 {
+                        f64::NAN
+                    } else {
+                        ((r >> 16) % 25_000) as f64 - 500.0
+                    };
+                    p.jump_to_f64(pos);
+                }
+                5 => {
+                    let anchor_top = ((r >> 16) % 20_000) as f64;
+                    let delta = (((r >> 32) % 200) as f64) - 100.0;
+                    p.apply_anchor_f64(anchor_top, delta);
+                }
+                _ => {
+                    let dt = if (r >> 8) % 12 == 0 {
+                        f32::NAN
+                    } else {
+                        1.0 / [60.0_f32, 120.0, 240.0][((r >> 16) % 3) as usize]
+                    };
+                    let _ = p.step(dt);
+                }
+            }
+
+            let cur = p.current_f64();
+            let tgt = p.target_f64();
+            let max = p.max_offset_f64();
+            assert!(cur.is_finite(), "non-finite current at step {step_ix}");
+            assert!(tgt.is_finite(), "non-finite target at step {step_ix}");
+            assert!(
+                max.is_finite() && max >= 0.0,
+                "invalid max at step {step_ix}"
+            );
+            assert!(
+                (0.0..=max).contains(&cur),
+                "current={cur} out of 0..={max} at step {step_ix}"
+            );
+            assert!(
+                (0.0..=max).contains(&tgt),
+                "target={tgt} out of 0..={max} at step {step_ix}"
+            );
+        }
+
+        // Any active animation must converge cleanly within bounded frames.
+        let mut frames = 0;
+        while p.step(1.0 / 60.0) {
+            frames += 1;
+            assert!(
+                frames < 500,
+                "physics failed to settle after random sequence"
+            );
+        }
+        assert!(!p.is_animating());
     }
 }

@@ -249,6 +249,18 @@ impl ViewTimeline {
     ///
     /// Use this as an `O(1)` viewport-culling guard before evaluating easings or rebuilding
     /// styles for large subscriber lists (1,000+ scroll-driven elements).
+    ///
+    /// # Example
+    /// ```rust
+    /// use gpui_scroll::{Easing, ViewTimeline};
+    ///
+    /// let offscreen = ViewTimeline::new(2_000.0, 80.0, 0.0, 600.0);
+    /// assert!(!offscreen.is_visible());
+    ///
+    /// let onscreen = ViewTimeline::new(200.0, 80.0, 0.0, 600.0);
+    /// assert!(onscreen.is_visible());
+    /// assert!((onscreen.entry_exit_opacity(Easing::EaseOutCubic) - 1.0).abs() < 1e-5);
+    /// ```
     #[inline]
     #[must_use]
     pub fn is_visible(&self) -> bool {
@@ -353,6 +365,17 @@ impl ViewTimeline {
 ///
 /// Call [`TimelineCache::invalidate`] whenever layout geometry changes (for example,
 /// viewport resize or list reordering) so the next sample is guaranteed to emit.
+///
+/// # Example
+/// ```rust
+/// use gpui_scroll::TimelineCache;
+///
+/// let mut cache = TimelineCache::default();
+/// assert_eq!(cache.update(0.5), Some(0.5));
+/// assert_eq!(cache.update(0.5), None);
+/// cache.invalidate();
+/// assert_eq!(cache.update(0.5), Some(0.5));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TimelineCache {
     last_value: Option<f32>,
@@ -379,6 +402,7 @@ impl TimelineCache {
     /// Updates the cache with `value` and returns `Some(value)` only if it differs
     /// from the previously cached value by more than `epsilon` (or if invalidated).
     #[inline]
+    #[must_use]
     pub fn update(&mut self, value: f32) -> Option<f32> {
         if !value.is_finite() {
             return None;

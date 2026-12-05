@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gpui_ext` / `gpui_virtual`: Scoped global `ScrollLatching` pointer tracking by `gpui::WindowId` so switching between multi-window GPUI views never blocks wheel input across windows.
 - `gpui_virtual`: Fixed `ArrowUp` / `ArrowDown` getting snapped back to the same item when `ScrollSnap` is active on items taller than 96px (keys now step by one snapped item).
 - `virtual_list`: Released retained heap capacity in `VirtualMetrics::resize` on large shrinks (>4× from >4096 items, preventing ~12 MB retention when shrinking a 1M-row list to 10 items).
+- `physics`: Cleared redundant in-flight programmatic tweens in `ScrollPhysics::set_max_offset_f64` when content shrinks so `current` and `target` clamp to the same offset (eliminates idle animation frames).
+- `gpui_virtual`: Preserved full `f64` precision in viewport/row layout probes past 16.7M px and compensated `drag_start_offset` during active thumb drags when rows above the viewport resize.
 - `gpui_ext`: Fixed `from_gpui_scroll_delta_x` on `Shift + Wheel` when a trackpad emits tiny horizontal noise (`|x| < |y|`) while preserving macOS native `Shift + Wheel` horizontal deltas.
 - `gpui_virtual`: Fixed `VirtualListHandle::prepend_items` not anchoring when resting at `offset == 0.0` (the upward infinite-scroll trigger case) by anchoring strictly before index 0 (`-1.0`).
 - `gpui_ext`: Fixed `geometry_with_corner_gap` subtracting `2 * track_padding` twice in 2D `ScrollAxis::Both` scrollbars.

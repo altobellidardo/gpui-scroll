@@ -18,8 +18,8 @@ use crate::gpui_ext::{
     TrackClickBehavior, attach_vertical_shadows, build_window_drag_capture,
     compute_track_click_target, from_gpui_scroll_delta_y, impl_scrollbar_builders,
     latch_note_pointer_move, latch_should_handle, next_latch_id, page_hold_should_continue,
-    render_thumb_element, schedule_auto_hide_timer, spawn_page_hold_repeat, wake_frame_clock,
-    wheel_delta_is_nonzero,
+    render_thumb_element, resolve_scrollbar_visuals, schedule_auto_hide_timer,
+    spawn_page_hold_repeat, step_hover, wake_frame_clock, wheel_delta_is_nonzero,
 };
 use crate::physics::{SmoothScrollConfig, WheelDelta};
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle};
@@ -420,20 +420,9 @@ impl VirtualListHandle {
         // ScrollSnap and pending_target clear immediately when scrolling settles (not 1s later).
         let scroll_animating = inner.state.is_scroll_animating();
 
-        let hover_target = if inner.hovered || inner.dragging {
-            1.0_f32
-        } else {
-            0.0_f32
-        };
         let hover_step = (dt_secs / 0.10).clamp(0.0, 1.0);
-        let hover_diff = hover_target - inner.hover_progress;
-        let still_animating_hover = if hover_diff.abs() <= 0.01 {
-            inner.hover_progress = hover_target;
-            false
-        } else {
-            inner.hover_progress += hover_diff.signum() * hover_diff.abs().min(hover_step);
-            true
-        };
+        let active = inner.hovered || inner.dragging;
+        let still_animating_hover = step_hover(&mut inner.hover_progress, active, hover_step);
 
         if !scroll_animating && !needs_layout_sync && inner.has_measured {
             inner.pending_target = None;
@@ -1181,9 +1170,9 @@ fn build_viewport_probe(handle: &VirtualListHandle) -> impl IntoElement {
             });
             inner.viewport_bounds = Some(bounds);
             if changed {
-                let vh = f32::from(bounds.size.height).max(0.0);
-                let total = inner.metrics.total_height();
-                inner.state.update_bounds(vh, total);
+                let vh = f64::from(f32::from(bounds.size.height).max(0.0));
+                let total = inner.metrics.total_height_f64();
+                inner.state.update_bounds_f64(vh, total);
                 window.request_animation_frame();
             }
         },
@@ -1209,29 +1198,37 @@ fn build_row_probe(handle: &VirtualListHandle, ix: usize) -> impl IntoElement {
                 return;
             };
             if (measured_h - prev).abs() > 1.0 {
-                let item_top = inner.metrics.item_offset(ix);
+                let item_top = inner.metrics.item_offset_f64(ix);
                 let delta = inner.metrics.set_measured_height(ix, measured_h);
-                let total = inner.metrics.total_height();
+                let total = inner.metrics.total_height_f64();
                 let vh = inner
                     .viewport_bounds
                     .map_or(0.0, |vb| f32::from(vb.size.height).max(0.0));
                 if inner.viewport_bounds.is_some() {
-                    inner.state.update_bounds(vh, total);
+                    inner.state.update_bounds_f64(f64::from(vh), total);
                 }
                 if let Some(PendingVirtualTarget::Index(target_ix, align, animated)) =
                     inner.pending_target
                 {
-                    let current = inner.state.offset();
+                    let current = inner.state.offset_f64();
                     let new_target = inner
                         .metrics
-                        .offset_for_index(target_ix, current, vh, align);
+                        .offset_for_index_f64(target_ix, current, vh, align);
                     if animated {
-                        inner.state.retarget(new_target);
+                        inner.state.retarget_f64(new_target);
                     } else {
-                        inner.state.jump_to(new_target);
+                        inner.state.jump_to_f64(new_target);
                     }
                 } else if delta != 0.0 {
-                    inner.state.apply_anchor(item_top, delta);
+                    let prev_offset = inner.state.offset_f64();
+                    inner.state.apply_anchor_f64(item_top, f64::from(delta));
+                    let actual_shift = inner.state.offset_f64() - prev_offset;
+                    if inner.dragging && actual_shift != 0.0 {
+                        let max_off = inner.state.max_offset_f64();
+                        inner.drag_start_offset =
+                            ((f64::from(inner.drag_start_offset) + actual_shift)
+                                .clamp(0.0, max_off)) as f32;
+                    }
                 }
                 window.request_animation_frame();
             }
@@ -1340,36 +1337,19 @@ fn build_virtual_scrollbar(
     badge_text: Option<SharedString>,
     thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
-    let effective_opacity = if theme.always_visible {
-        1.0
-    } else {
-        snap.opacity
-    };
-
-    let active = snap.hovered || snap.dragging;
-    let thumb_w = theme.thickness + (theme.hover_thickness - theme.thickness) * snap.hover_progress;
-
-    let mut thumb_color = if snap.dragging {
-        theme.thumb_drag_color
-    } else if snap.hovered {
-        theme.thumb_hover_color
-    } else {
-        theme.thumb_color
-    };
-    thumb_color.a *= effective_opacity;
-
-    let mut track_color = if active {
-        theme.track_hover_color
-    } else {
-        theme.track_color
-    };
-    track_color.a *= effective_opacity;
+    let vis = resolve_scrollbar_visuals(
+        snap.opacity,
+        snap.hovered,
+        snap.dragging,
+        snap.hover_progress,
+        theme,
+    );
 
     let hover_handle = handle.clone();
     let down_handle = handle.clone();
 
     let track_h = snap.geom.track_length.max(1.0);
-    let thumb_visible = effective_opacity > 0.001;
+    let thumb_visible = vis.effective_opacity > 0.001;
 
     let mut track = div()
         .id(track_id)
@@ -1378,7 +1358,7 @@ fn build_virtual_scrollbar(
         .right_0()
         .bottom_0()
         .w(px(theme.track_hit_width))
-        .bg(track_color)
+        .bg(vis.track_color)
         .on_hover(move |is_hovered, window, _cx| {
             let mut inner = hover_handle.inner.borrow_mut();
             let was_animating = inner.state.is_scroll_animating();
@@ -1465,15 +1445,15 @@ fn build_virtual_scrollbar(
             ThumbRenderState {
                 is_vertical: true,
                 thumb_length: snap.geom.thumb_length,
-                thickness: thumb_w,
-                opacity: effective_opacity,
+                thickness: vis.thickness,
+                opacity: vis.effective_opacity,
                 hover_progress: snap.hover_progress,
                 hovered: snap.hovered,
                 dragging: snap.dragging,
                 theme,
             },
             snap.geom.thumb_start,
-            thumb_color,
+            vis.thumb_color,
             thumb_renderer,
         ));
     }

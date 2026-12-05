@@ -19,8 +19,8 @@ use crate::gpui_ext::{
     PageHoldState, ScrollAreaHandle, ScrollAxis, ScrollbarLayout, ScrollbarTheme, ThumbRenderState,
     ThumbRenderer, TrackClickBehavior, attach_vertical_shadows, build_window_drag_capture,
     compute_track_click_target, geometry_with_corner_gap, impl_scrollbar_builders,
-    page_hold_should_continue, render_thumb_element, schedule_auto_hide_timer,
-    spawn_page_hold_repeat, step_hover,
+    page_hold_should_continue, render_thumb_element, resolve_scrollbar_visuals,
+    schedule_auto_hide_timer, spawn_page_hold_repeat, step_hover,
 };
 use crate::scrollbar::{ScrollbarGeometry, ScrollbarStyle, ScrollbarVisibility};
 
@@ -626,35 +626,6 @@ fn step_native_page_hold(
     true
 }
 
-fn resolve_track_colors(snap: NativeAxisSnap, theme: ScrollbarTheme) -> (f32, Hsla, Hsla) {
-    let effective_opacity = if theme.always_visible {
-        1.0
-    } else {
-        snap.opacity
-    };
-    let active = snap.track.hovered || snap.track.dragging;
-    let thickness =
-        theme.thickness + (theme.hover_thickness - theme.thickness) * snap.track.hover_progress;
-
-    let mut thumb_color = if snap.track.dragging {
-        theme.thumb_drag_color
-    } else if snap.track.hovered {
-        theme.thumb_hover_color
-    } else {
-        theme.thumb_color
-    };
-    thumb_color.a *= effective_opacity;
-
-    let mut track_color = if active {
-        theme.track_hover_color
-    } else {
-        theme.track_color
-    };
-    track_color.a *= effective_opacity;
-
-    (thickness, thumb_color, track_color)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn build_native_track_y(
     track_id: (ElementId, &'static str),
@@ -667,12 +638,13 @@ fn build_native_track_y(
     corner_gap: f32,
     thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
-    let effective_opacity = if theme.always_visible {
-        1.0
-    } else {
-        snap.opacity
-    };
-    let (thumb_w, thumb_color, track_color) = resolve_track_colors(snap, theme);
+    let vis = resolve_scrollbar_visuals(
+        snap.opacity,
+        snap.track.hovered,
+        snap.track.dragging,
+        snap.track.hover_progress,
+        theme,
+    );
     let hover_state = state.clone();
     let down_state = state.clone();
     let down_handle = gpui_handle.clone();
@@ -686,7 +658,7 @@ fn build_native_track_y(
         .right_0()
         .bottom(px(corner_gap))
         .w(px(theme.track_hit_width))
-        .bg(track_color)
+        .bg(vis.track_color)
         .on_hover(move |is_hovered, window, _cx| {
             let mut inner = hover_state.inner.borrow_mut();
             inner.y.hovered = *is_hovered;
@@ -751,20 +723,20 @@ fn build_native_track_y(
             }
             window.refresh();
         });
-    if effective_opacity > 0.001 {
+    if vis.effective_opacity > 0.001 {
         track = track.child(render_thumb_element(
             ThumbRenderState {
                 is_vertical: true,
                 thumb_length: render_geom.thumb_length,
-                thickness: thumb_w,
-                opacity: effective_opacity,
+                thickness: vis.thickness,
+                opacity: vis.effective_opacity,
                 hover_progress: snap.track.hover_progress,
                 hovered: snap.track.hovered,
                 dragging: snap.track.dragging,
                 theme,
             },
             render_geom.thumb_start,
-            thumb_color,
+            vis.thumb_color,
             thumb_renderer,
         ));
     }
@@ -783,12 +755,13 @@ fn build_native_track_x(
     corner_gap: f32,
     thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
-    let effective_opacity = if theme.always_visible {
-        1.0
-    } else {
-        snap.opacity
-    };
-    let (thumb_h, thumb_color, track_color) = resolve_track_colors(snap, theme);
+    let vis = resolve_scrollbar_visuals(
+        snap.opacity,
+        snap.track.hovered,
+        snap.track.dragging,
+        snap.track.hover_progress,
+        theme,
+    );
     let hover_state = state.clone();
     let down_state = state.clone();
     let down_handle = gpui_handle.clone();
@@ -802,7 +775,7 @@ fn build_native_track_x(
         .right(px(corner_gap))
         .bottom_0()
         .h(px(theme.track_hit_width))
-        .bg(track_color)
+        .bg(vis.track_color)
         .on_hover(move |is_hovered, window, _cx| {
             let mut inner = hover_state.inner.borrow_mut();
             inner.x.hovered = *is_hovered;
@@ -867,20 +840,20 @@ fn build_native_track_x(
             }
             window.refresh();
         });
-    if effective_opacity > 0.001 {
+    if vis.effective_opacity > 0.001 {
         track = track.child(render_thumb_element(
             ThumbRenderState {
                 is_vertical: false,
                 thumb_length: render_geom.thumb_length,
-                thickness: thumb_h,
-                opacity: effective_opacity,
+                thickness: vis.thickness,
+                opacity: vis.effective_opacity,
                 hover_progress: snap.track.hover_progress,
                 hovered: snap.track.hovered,
                 dragging: snap.track.dragging,
                 theme,
             },
             render_geom.thumb_start,
-            thumb_color,
+            vis.thumb_color,
             thumb_renderer,
         ));
     }

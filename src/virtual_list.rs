@@ -869,4 +869,88 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn fenwick_matches_oracle_under_2k_random_ops() {
+        let est = 40.0_f32;
+        let mut metrics = VirtualMetrics::new(64, est);
+        let mut oracle = vec![f64::from(est); 64];
+
+        let mut seed = 0xD1B5_4A32_D192_ED03_u64;
+        let mut next_u64 = || {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            seed
+        };
+
+        for op in 0..2_000 {
+            let r = next_u64();
+            match r % 5 {
+                0..=2 if !oracle.is_empty() => {
+                    let ix = ((r >> 8) as usize) % oracle.len();
+                    let h = 10.0 + (((r >> 24) % 290) as f32);
+                    let delta = metrics.set_measured_height(ix, h);
+                    let expected_delta = f64::from(h) - oracle[ix];
+                    assert!(
+                        (f64::from(delta) - expected_delta).abs() < 1e-3,
+                        "delta mismatch at op {op}"
+                    );
+                    oracle[ix] = f64::from(h);
+                }
+                3 => {
+                    let new_len = ((r >> 8) as usize) % 256;
+                    metrics.resize(new_len);
+                    oracle.resize(new_len, f64::from(est));
+                }
+                4 => {
+                    let count = ((r >> 8) as usize) % 16;
+                    let added = metrics.prepend(count);
+                    let expected_added = count as f64 * f64::from(est);
+                    assert!(
+                        (f64::from(added) - expected_added).abs() < 1e-2,
+                        "prepend height mismatch at op {op}"
+                    );
+                    oracle.splice(0..0, std::iter::repeat_n(f64::from(est), count));
+                }
+                _ => {}
+            }
+
+            // Periodically verify full prefix-sum, binary lifting, visible range, and sticky headers.
+            if op % 10 == 0 {
+                assert_eq!(metrics.len(), oracle.len());
+                let oracle_total: f64 = oracle.iter().sum();
+                assert!(
+                    (metrics.total_height_f64() - oracle_total).abs() < 1e-3,
+                    "total_height mismatch at op {op}"
+                );
+                if !oracle.is_empty() {
+                    let probe_ix = ((r >> 32) as usize) % oracle.len();
+                    let oracle_prefix: f64 = oracle[..probe_ix].iter().sum();
+                    assert!(
+                        (metrics.item_offset_f64(probe_ix) - oracle_prefix).abs() < 1e-3,
+                        "item_offset mismatch at op {op}, ix={probe_ix}"
+                    );
+
+                    let scroll = (oracle_prefix + 5.0).min((oracle_total - 1.0).max(0.0));
+                    let (range, top_ix, start_y) =
+                        metrics.visible_range_with_origin_f64(scroll, 320.0, 3);
+                    assert_eq!(top_ix, metrics.index_at_offset_f64(scroll));
+                    assert_eq!(range, metrics.visible_range_f64(scroll, 320.0, 3));
+                    let oracle_start_y: f64 = oracle[..range.start].iter().sum();
+                    assert!(
+                        (start_y - oracle_start_y).abs() < 1e-3,
+                        "start_y mismatch at op {op}"
+                    );
+
+                    let stickies: Vec<usize> = (0..oracle.len()).step_by(17).collect();
+                    assert_eq!(
+                        metrics.active_sticky_header_at(scroll, top_ix, &stickies),
+                        metrics.active_sticky_header(scroll as f32, &stickies),
+                        "sticky header mismatch at op {op}"
+                    );
+                }
+            }
+        }
+    }
 }

@@ -308,6 +308,51 @@ pub(crate) fn schedule_auto_hide_timer(
         .detach();
 }
 
+/// Resolved per-frame scrollbar colors, thickness, and visibility for all GPUI widgets.
+#[derive(Clone, Copy)]
+pub(crate) struct ScrollbarVisuals {
+    pub(crate) effective_opacity: f32,
+    pub(crate) thickness: f32,
+    pub(crate) thumb_color: Hsla,
+    pub(crate) track_color: Hsla,
+}
+
+#[inline]
+pub(crate) fn resolve_scrollbar_visuals(
+    opacity: f32,
+    hovered: bool,
+    dragging: bool,
+    hover_progress: f32,
+    theme: ScrollbarTheme,
+) -> ScrollbarVisuals {
+    let effective_opacity = if theme.always_visible { 1.0 } else { opacity };
+    let active = hovered || dragging;
+    let thickness = theme.thickness + (theme.hover_thickness - theme.thickness) * hover_progress;
+
+    let mut thumb_color = if dragging {
+        theme.thumb_drag_color
+    } else if hovered {
+        theme.thumb_hover_color
+    } else {
+        theme.thumb_color
+    };
+    thumb_color.a *= effective_opacity;
+
+    let mut track_color = if active {
+        theme.track_hover_color
+    } else {
+        theme.track_color
+    };
+    track_color.a *= effective_opacity;
+
+    ScrollbarVisuals {
+        effective_opacity,
+        thickness,
+        thumb_color,
+        track_color,
+    }
+}
+
 /// Renders either the user's custom thumb renderer or the default styled thumb div.
 pub(crate) fn render_thumb_element(
     state: ThumbRenderState,
@@ -1832,29 +1877,13 @@ fn build_horizontal_track(
     corner_gap: f32,
     thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
-    let effective_opacity = if theme.always_visible {
-        1.0
-    } else {
-        snap.opacity
-    };
-    let active = snap.track.hovered || snap.track.dragging;
-    let thumb_h =
-        theme.thickness + (theme.hover_thickness - theme.thickness) * snap.track.hover_progress;
-    let mut thumb_color = if snap.track.dragging {
-        theme.thumb_drag_color
-    } else if snap.track.hovered {
-        theme.thumb_hover_color
-    } else {
-        theme.thumb_color
-    };
-    thumb_color.a *= effective_opacity;
-
-    let mut track_color = if active {
-        theme.track_hover_color
-    } else {
-        theme.track_color
-    };
-    track_color.a *= effective_opacity;
+    let vis = resolve_scrollbar_visuals(
+        snap.opacity,
+        snap.track.hovered,
+        snap.track.dragging,
+        snap.track.hover_progress,
+        theme,
+    );
 
     let hover_handle = handle.clone();
     let down_handle = handle.clone();
@@ -1867,7 +1896,7 @@ fn build_horizontal_track(
         .right(px(corner_gap))
         .bottom_0()
         .h(px(theme.track_hit_width))
-        .bg(track_color)
+        .bg(vis.track_color)
         .on_hover(move |is_hovered, window, _cx| {
             let mut inner = hover_handle.inner.borrow_mut();
             let was_animating =
@@ -1945,20 +1974,20 @@ fn build_horizontal_track(
             }
             window.refresh();
         });
-    if effective_opacity > 0.001 {
+    if vis.effective_opacity > 0.001 {
         track = track.child(render_thumb_element(
             ThumbRenderState {
                 is_vertical: false,
                 thumb_length: render_geom.thumb_length,
-                thickness: thumb_h,
-                opacity: effective_opacity,
+                thickness: vis.thickness,
+                opacity: vis.effective_opacity,
                 hover_progress: snap.track.hover_progress,
                 hovered: snap.track.hovered,
                 dragging: snap.track.dragging,
                 theme,
             },
             render_geom.thumb_start,
-            thumb_color,
+            vis.thumb_color,
             thumb_renderer,
         ));
     }
@@ -2006,31 +2035,13 @@ fn build_scrollbar_track(
     corner_gap: f32,
     thumb_renderer: Option<&ThumbRenderer>,
 ) -> impl IntoElement {
-    let effective_opacity = if theme.always_visible {
-        1.0
-    } else {
-        snap.opacity
-    };
-
-    let active = snap.track.hovered || snap.track.dragging;
-    let thumb_w =
-        theme.thickness + (theme.hover_thickness - theme.thickness) * snap.track.hover_progress;
-
-    let mut thumb_color = if snap.track.dragging {
-        theme.thumb_drag_color
-    } else if snap.track.hovered {
-        theme.thumb_hover_color
-    } else {
-        theme.thumb_color
-    };
-    thumb_color.a *= effective_opacity;
-
-    let mut track_color = if active {
-        theme.track_hover_color
-    } else {
-        theme.track_color
-    };
-    track_color.a *= effective_opacity;
+    let vis = resolve_scrollbar_visuals(
+        snap.opacity,
+        snap.track.hovered,
+        snap.track.dragging,
+        snap.track.hover_progress,
+        theme,
+    );
 
     let hover_handle = handle.clone();
     let down_handle = handle.clone();
@@ -2043,7 +2054,7 @@ fn build_scrollbar_track(
         .right_0()
         .bottom(px(corner_gap))
         .w(px(theme.track_hit_width))
-        .bg(track_color)
+        .bg(vis.track_color)
         .on_hover(move |is_hovered, window, _cx| {
             let mut inner = hover_handle.inner.borrow_mut();
             let was_animating =
@@ -2124,20 +2135,20 @@ fn build_scrollbar_track(
             }
             window.refresh();
         });
-    if effective_opacity > 0.001 {
+    if vis.effective_opacity > 0.001 {
         track = track.child(render_thumb_element(
             ThumbRenderState {
                 is_vertical: true,
                 thumb_length: render_geom.thumb_length,
-                thickness: thumb_w,
-                opacity: effective_opacity,
+                thickness: vis.thickness,
+                opacity: vis.effective_opacity,
                 hover_progress: snap.track.hover_progress,
                 hovered: snap.track.hovered,
                 dragging: snap.track.dragging,
                 theme,
             },
             render_geom.thumb_start,
-            thumb_color,
+            vis.thumb_color,
             thumb_renderer,
         ));
     }
