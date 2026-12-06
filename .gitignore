@@ -12,3 +12,8 @@ site/node_modules/
 site/dist/
 site/.astro/
 site/wasm/target/
+video/renders/
+video/.hyperframes/
+video/showcase/.hyperframes/
+video/showcase/assets/
+video/node_modules/

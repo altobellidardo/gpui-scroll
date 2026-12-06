@@ -20,6 +20,12 @@
 
 > **Status:** `v1.0.0` is live! SemVer-stable release with `#[non_exhaustive]` `const fn` builders, window-level thumb drag capture, timer-backed zero-CPU auto-hide, custom `.render_thumb(...)`, wired `.latching(true)`, single-pass `f64` Fenwick virtualization (`44.8 ns` on 1M rows), batched `paint_quad` scrollbar markers, `TimelineCache` + `ViewTimeline::is_visible()` culling, `prefers-reduced-motion`, opt-in `direct_pixel_scroll`, and `HiDPI` physical pixel snapping. Try the [live WASM demos](https://gpui-scroll.altobellidardo.workers.dev) or see the [v1.0 Migration Guide](docs/MIGRATION.md).
 
+<p align="center">
+  <a href="https://gpui-scroll.altobellidardo.workers.dev">
+    <img src="docs/demo.gif" alt="gpui-scroll v1.0 native GPUI VirtualList showcase — 100k variable-height rows, live drag badge, and paint_quad markers" width="840" />
+  </a>
+</p>
+
 ## Why `gpui-scroll`?
 
 GPUI renders at 120fps, but shipping a polished scroll experience in real desktop apps still means solving the same tricky problems over and over:

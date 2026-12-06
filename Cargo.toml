@@ -12,7 +12,7 @@ repository = "https://github.com/altobellidardo/gpui-scroll"
 license = "MIT OR Apache-2.0"
 keywords = ["gpui", "scroll", "scrollbar", "virtual-list", "gui"]
 categories = ["gui", "rendering"]
-exclude = ["site/", ".impeccable/", ".cargo/", "docs/launch-playbook.md"]
+exclude = ["site/", "video/", ".impeccable/", ".cargo/", "docs/launch-playbook.md", "docs/demo.gif"]
 
 [features]
 default = ["gpui"]
