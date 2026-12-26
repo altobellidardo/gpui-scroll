@@ -285,7 +285,7 @@ Direct shortcuts available on all three GPUI elements:
   - **Headless engine (always 100% compatible with any fork):** Disable default features to use `ScrollPhysics`, `ScrollbarGeometry`, `VirtualMetrics`, `ScrollState`, `ScrollTimeline`, and `ViewTimeline` with zero GPUI version coupling:
     ```toml
     [dependencies]
-    gpui-scroll = { version = "1.0", default-features = false }
+    gpui-scroll = { version = "2.0", default-features = false }
     ```
   - **Drop-in `gpui 0.3`-compatible forks:** Override `gpui` in your workspace `Cargo.toml` via `[patch.crates-io]`.
 

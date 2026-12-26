@@ -18,7 +18,7 @@
 
 ---
 
-> **Status:** `v1.0.0` is live! SemVer-stable release with `#[non_exhaustive]` `const fn` builders, window-level thumb drag capture, timer-backed zero-CPU auto-hide, custom `.render_thumb(...)`, wired `.latching(true)`, single-pass `f64` Fenwick virtualization (`44.8 ns` on 1M rows), batched `paint_quad` scrollbar markers, `TimelineCache` + `ViewTimeline::is_visible()` culling, `prefers-reduced-motion`, opt-in `direct_pixel_scroll`, and `HiDPI` physical pixel snapping. Try the [live WASM demos](https://gpui-scroll.altobellidardo.workers.dev) or see the [v1.0 Migration Guide](docs/MIGRATION.md).
+> **Status:** `v2.0.0` is live — upgraded to **`gpui 0.3.0`**! SemVer-stable API with `#[non_exhaustive]` `const fn` builders, window-level thumb drag capture, timer-backed zero-CPU auto-hide, custom `.render_thumb(...)`, wired `.latching(true)`, single-pass `f64` Fenwick virtualization (`44.8 ns` on 1M rows), batched `paint_quad` scrollbar markers, `TimelineCache` + `ViewTimeline::is_visible()` culling, `prefers-reduced-motion`, opt-in `direct_pixel_scroll`, and `HiDPI` physical pixel snapping. Try the [live WASM demos](https://gpui-scroll.altobellidardo.workers.dev) or see the [v1.0 Migration Guide](docs/MIGRATION.md).
 
 <p align="center">
   <a href="https://gpui-scroll.altobellidardo.workers.dev">
@@ -44,7 +44,7 @@ Add `gpui-scroll` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gpui-scroll = "1.0"
+gpui-scroll = "2.0"
 ```
 
 ### 0. One-Line Drop-In on Native `gpui::ScrollHandle` / `UniformListScrollHandle`
@@ -123,7 +123,7 @@ npx skills add altobellidardo/gpui-scroll
 
 ```toml
 [dependencies]
-gpui-scroll = { version = "1.0", default-features = false }
+gpui-scroll = { version = "2.0", default-features = false }
 ```
 
 ### Example: 50,000 Variable-Height Items with `StickToBottom`

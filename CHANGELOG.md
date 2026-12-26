@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-26
+
+### Changed
+- **Breaking:** Upgraded optional `gpui` dependency from `0.2.2` to `0.3.0` (`default-features = false`).
+  - Migrated `max_offset()` field accesses from `.width`/`.height` to `.x`/`.y` (`gpui_ext`, `gpui_native`, `gpui_virtual`).
+  - Migrated `.on_scroll_wheel(...)` / `gpui::ScrollWheelEvent` to `.on_scroll(...)` / `gpui::ScrollEvent`.
+  - Updated examples to use `gpui_platform::application()`, `TaskExt::detach_and_log_err(cx)`, and `uniform_list.track_scroll(&handle)`.
+  - Note: with default `gpui` features enabled, `gpui 0.3.0` transitively pulls crates requiring Rust 1.88–1.89 (`icu_*`, `heapless`, `smol_str`); core `--no-default-features` remains zero-dependency and Rust 1.85 compatible.
+
+### Fixed
+- Disabled default features on the optional `gpui` dependency in `Cargo.toml`.
+
 ## [1.0.0] - 2026-12-05
 
 ### Added
