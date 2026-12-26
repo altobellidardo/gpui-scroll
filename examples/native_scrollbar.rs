@@ -15,9 +15,9 @@ use common::{
     segmented_group, text_muted, text_primary, text_secondary,
 };
 use gpui::{
-    App, AppContext, Application, Context, InteractiveElement, IntoElement, ParentElement, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, UniformListScrollHandle,
-    Window, WindowOptions, div, hsla, px, uniform_list,
+    App, AppContext, Context, InteractiveElement, IntoElement, ParentElement, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement, Styled, TaskExt, UniformListScrollHandle, Window,
+    WindowOptions, div, hsla, px, uniform_list,
 };
 use gpui_scroll::{
     ScrollAreaHandle, ScrollAxis, ScrollableExt, ScrollbarLayout, ScrollbarTheme,
@@ -235,7 +235,7 @@ impl NativeScrollbarDemo {
                 .collect()
         })
         .size_full()
-        .track_scroll(self.uniform_handle.clone())
+        .track_scroll(&self.uniform_handle)
         .vertical_scrollbar("native-uniform-sb", &self.uniform_handle)
         .size_full()
         .scrollbar_theme(ScrollbarTheme::macos())
@@ -360,9 +360,10 @@ impl Render for NativeScrollbarDemo {
 }
 
 fn main() {
-    Application::new().run(|cx: &mut App| {
-        let _ = cx.open_window(WindowOptions::default(), |_window, cx| {
+    gpui_platform::application().run(|cx: &mut App| {
+        cx.open_window(WindowOptions::default(), |_window, cx| {
             cx.new(|_| NativeScrollbarDemo::new())
-        });
+        })
+        .detach_and_log_err(cx);
     });
 }

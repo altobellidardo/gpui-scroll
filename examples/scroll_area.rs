@@ -10,8 +10,8 @@ use common::{
     segment_item, segmented_group, text_muted, text_primary, text_secondary,
 };
 use gpui::{
-    App, AppContext, Application, Bounds, Context, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, Styled, Window, WindowBounds, WindowOptions, div, px, size,
+    App, AppContext, Bounds, Context, InteractiveElement, IntoElement, ParentElement, Render,
+    SharedString, Styled, TaskExt, Window, WindowBounds, WindowOptions, div, px, size,
 };
 use gpui_scroll::{ScrollAreaHandle, ScrollChaining, ScrollbarTheme, scroll_area};
 
@@ -311,14 +311,15 @@ impl Render for ScrollDemo {
 }
 
 fn main() {
-    Application::new().run(|cx: &mut App| {
+    gpui_platform::application().run(|cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(960.0), px(680.0)), cx);
-        let _ = cx.open_window(
+        cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..WindowOptions::default()
             },
             |_window, cx| cx.new(|_| ScrollDemo::new()),
-        );
+        )
+        .detach_and_log_err(cx);
     });
 }

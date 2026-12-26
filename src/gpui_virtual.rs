@@ -866,7 +866,7 @@ impl RenderOnce for VirtualList {
         }
 
         let mut wrapper = wrapper
-            .on_scroll_wheel(move |event, window, cx| {
+            .on_scroll(move |event, window, cx| {
                 if handle_virtual_wheel(&wheel_handle, smooth, latching, event, window) {
                     cx.stop_propagation();
                 }
@@ -980,7 +980,7 @@ fn handle_virtual_wheel(
     handle: &VirtualListHandle,
     smooth: bool,
     latching: Option<f64>,
-    event: &gpui::ScrollWheelEvent,
+    event: &gpui::ScrollEvent,
     window: &mut Window,
 ) -> bool {
     if let Some(timeout_ms) = latching {

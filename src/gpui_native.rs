@@ -187,8 +187,8 @@ impl NativeScrollbarState {
         let vh = f32::from(bounds.size.height).max(0.0);
         let off_x = (-f32::from(cur_off.x)).max(0.0);
         let off_y = (-f32::from(cur_off.y)).max(0.0);
-        let max_x = f32::from(max_off.width).max(0.0);
-        let max_y = f32::from(max_off.height).max(0.0);
+        let max_x = f32::from(max_off.x).max(0.0);
+        let max_y = f32::from(max_off.y).max(0.0);
 
         let mut keep_animating = false;
         let mut pending_fade_ms: Option<f32> = None;
@@ -526,7 +526,7 @@ fn handle_native_drag_move(
     let gap = inner.corner_gap;
     if inner.y.dragging {
         let vh = (f32::from(bounds.size.height) - gap).max(0.0);
-        let max_y = f32::from(max_off.height).max(0.0);
+        let max_y = f32::from(max_off.y).max(0.0);
         let geom = ScrollbarGeometry::compute(next_y, vh, vh + max_y, &inner.style);
         let dy = pointer_y - inner.y.drag_start_pos;
         next_y = (inner.y.drag_start_offset + geom.scroll_delta_for_drag(dy)).clamp(0.0, max_y);
@@ -535,7 +535,7 @@ fn handle_native_drag_move(
 
     if inner.x.dragging {
         let vw = (f32::from(bounds.size.width) - gap).max(0.0);
-        let max_x = f32::from(max_off.width).max(0.0);
+        let max_x = f32::from(max_off.x).max(0.0);
         let geom = ScrollbarGeometry::compute(next_x, vw, vw + max_x, &inner.style);
         let dx = pointer_x - inner.x.drag_start_pos;
         next_x = (inner.x.drag_start_offset + geom.scroll_delta_for_drag(dx)).clamp(0.0, max_x);
@@ -587,7 +587,7 @@ fn step_native_page_hold(
 
     if inner.page_hold.is_vertical {
         let vh = (f32::from(bounds.size.height) - inner.corner_gap).max(0.0);
-        let max_y = f32::from(max_off.height).max(0.0);
+        let max_y = f32::from(max_off.y).max(0.0);
         let geom = ScrollbarGeometry::compute(cur_y, vh, vh + max_y, &inner.style);
         let local_y = pointer - f32::from(bounds.origin.y);
         if !page_hold_should_continue(local_y, geom, dir) {
@@ -604,7 +604,7 @@ fn step_native_page_hold(
         inner.y.visibility.on_scroll_activity();
     } else {
         let vw = (f32::from(bounds.size.width) - inner.corner_gap).max(0.0);
-        let max_x = f32::from(max_off.width).max(0.0);
+        let max_x = f32::from(max_off.x).max(0.0);
         let geom = ScrollbarGeometry::compute(cur_x, vw, vw + max_x, &inner.style);
         let local_x = pointer - f32::from(bounds.origin.x);
         if !page_hold_should_continue(local_x, geom, dir) {
@@ -746,7 +746,7 @@ fn handle_native_track_mouse_down(
     let (viewport, max_axis, cur_axis, local_pos, pointer_pos) = if is_vertical {
         (
             (f32::from(bounds.size.height) - inner.corner_gap).max(0.0),
-            f32::from(max_off.height).max(0.0),
+            f32::from(max_off.y).max(0.0),
             cur_y,
             f32::from(event.position.y - bounds.origin.y),
             f32::from(event.position.y),
@@ -754,7 +754,7 @@ fn handle_native_track_mouse_down(
     } else {
         (
             (f32::from(bounds.size.width) - inner.corner_gap).max(0.0),
-            f32::from(max_off.width).max(0.0),
+            f32::from(max_off.x).max(0.0),
             cur_x,
             f32::from(event.position.x - bounds.origin.x),
             f32::from(event.position.x),
