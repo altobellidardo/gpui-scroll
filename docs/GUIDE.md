@@ -280,14 +280,14 @@ Direct shortcuts available on all three GPUI elements:
 
 ## 7. GPUI Forks Compatibility (`gpui-ce`, `gpui-wgpu`, Zed git)
 
-- **Official `gpui = "0.2.2"`**: Supported out of the box with default features (`gpui-scroll = "1.0"`).
+- **Official `gpui = "0.3.0"`**: Supported out of the box with default features (`gpui-scroll`).
 - **Community forks (`gpui-ce = "0.3"`, `bezel-gpui-wgpu`, or Zed `git` revisions)**:
   - **Headless engine (always 100% compatible with any fork):** Disable default features to use `ScrollPhysics`, `ScrollbarGeometry`, `VirtualMetrics`, `ScrollState`, `ScrollTimeline`, and `ViewTimeline` with zero GPUI version coupling:
     ```toml
     [dependencies]
     gpui-scroll = { version = "1.0", default-features = false }
     ```
-  - **Drop-in `gpui 0.2`-compatible forks:** Override `gpui` in your workspace `Cargo.toml` via `[patch.crates-io]`.
+  - **Drop-in `gpui 0.3`-compatible forks:** Override `gpui` in your workspace `Cargo.toml` via `[patch.crates-io]`.
 
 ---
 
@@ -305,7 +305,7 @@ cargo bench --no-default-features --bench core_bench
 
 | Symptom | Cause | Fix |
 | :--- | :--- | :--- |
-| Panic: `this method can only be called during request_layout, prepaint, or paint` | Calling `window.request_animation_frame()` inside an event handler (`on_click`, `on_scroll_wheel`). | Call `window.refresh()` in event handlers instead. |
+| Panic: `this method can only be called during request_layout, prepaint, or paint` | Calling `window.request_animation_frame()` inside an event handler (`on_click`, `on_scroll`). | Call `window.refresh()` in event handlers instead. |
 | Scroll feels sluggish in development | Running `cargo run` in unoptimized debug mode. | Test smooth 120fps performance with `cargo run --release`. |
 | Scroll state resets every frame | Creating `ScrollAreaHandle::new()` inside `render()`. | Store the handle as a field on your GPUI view struct. |
 | Linux build fails on `xattr 0.2.3` (`ENOATTR`) | Upstream `gpui 0.2.2` transitive dependency issue on newer `libc`. | See `.github/workflows/ci.yml` for the 5-line `[patch.crates-io]` workaround, or use `default-features = false` for core tests. |

@@ -9,8 +9,8 @@ use common::{
     brand_lockup, canvas_shadow, control_button, text_muted, text_primary, text_secondary,
 };
 use gpui::{
-    App, AppContext, Application, Bounds, Context, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, Styled, Window, WindowBounds, WindowOptions, div, hsla, px, rgb, size,
+    App, AppContext, Bounds, Context, InteractiveElement, IntoElement, ParentElement, Render,
+    SharedString, Styled, TaskExt, Window, WindowBounds, WindowOptions, div, hsla, px, rgb, size,
 };
 use gpui_scroll::{
     ScrollAlign, ScrollbarMarker, ScrollbarTheme, StickToBottom, VirtualListHandle, virtual_list,
@@ -277,14 +277,15 @@ impl Render for VirtualDemo {
 }
 
 fn main() {
-    Application::new().run(|cx: &mut App| {
+    gpui_platform::application().run(|cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(980.0), px(680.0)), cx);
-        let _ = cx.open_window(
+        cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..WindowOptions::default()
             },
             |_window, cx| cx.new(|_| VirtualDemo::new()),
-        );
+        )
+        .detach_and_log_err(cx);
     });
 }

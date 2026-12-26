@@ -485,8 +485,8 @@ fn sync_area_bounds(inner: &mut ScrollAreaInner) -> bool {
     let max_offset_size = inner.gpui_handle.max_offset();
     let viewport_h = f32::from(bounds.size.height).max(0.0);
     let viewport_w = f32::from(bounds.size.width).max(0.0);
-    let max_y = f32::from(max_offset_size.height).max(0.0);
-    let max_x = f32::from(max_offset_size.width).max(0.0);
+    let max_y = f32::from(max_offset_size.y).max(0.0);
+    let max_x = f32::from(max_offset_size.x).max(0.0);
 
     let prev_max = inner.state.scrollbar_geometry().max_offset;
     let prev_max_x = inner.state_x.scrollbar_geometry().max_offset;
@@ -816,7 +816,7 @@ impl RenderOnce for ScrollArea {
         } else {
             div().w_full().min_h_full()
         })
-        .on_scroll_wheel(move |event, window, cx| {
+        .on_scroll(move |event, window, cx| {
             if handle_area_wheel(&wheel_handle, axis, smooth, latching, event, window) {
                 cx.stop_propagation();
             }
@@ -951,7 +951,7 @@ fn handle_area_wheel(
     axis: ScrollAxis,
     smooth: bool,
     latching: Option<f64>,
-    event: &gpui::ScrollWheelEvent,
+    event: &gpui::ScrollEvent,
     window: &mut Window,
 ) -> bool {
     let shift = event.modifiers.shift;

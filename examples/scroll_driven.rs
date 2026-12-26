@@ -9,9 +9,9 @@ use common::{
     control_button,
 };
 use gpui::{
-    App, AppContext, Application, Bounds, Context, IntoElement, ParentElement, Render,
-    SharedString, Styled, Window, WindowBounds, WindowOptions, div, hsla, linear_color_stop,
-    linear_gradient, px, relative, size,
+    App, AppContext, Bounds, Context, IntoElement, ParentElement, Render, SharedString, Styled,
+    TaskExt, Window, WindowBounds, WindowOptions, div, hsla, linear_color_stop, linear_gradient,
+    px, relative, size,
 };
 use gpui_scroll::{
     Easing, ScrollRange, ScrollbarTheme, ViewRange, VirtualListHandle, virtual_list,
@@ -238,14 +238,15 @@ impl Render for ScrollDrivenDemo {
 }
 
 fn main() {
-    Application::new().run(|cx: &mut App| {
+    gpui_platform::application().run(|cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(960.0), px(680.0)), cx);
-        let _ = cx.open_window(
+        cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..WindowOptions::default()
             },
             |_window, cx| cx.new(|_| ScrollDrivenDemo::new()),
-        );
+        )
+        .detach_and_log_err(cx);
     });
 }
